@@ -1,0 +1,83 @@
+{
+  "revision": 2026120702,
+  "programs": [
+    {
+      "id": "square-dance-back-row",
+      "name": "最后一排",
+      "character": "小难梁",
+      "description": "小难梁好不容易躲到了广场舞最后一排。",
+      "durationMs": 22080,
+      "price": 20000,
+      "bytes": 11606848,
+      "sha256": "fac07f3a5463370d1c82b90c9a0e3080bbce29655dbe1b3d5fc0ba19b4c8e9b3",
+      "tag": "liangxiang-six-dance-20261206-v2",
+      "gitcodeFile": "01-小难梁-最后一排.mp4",
+      "githubFile": "liangxiang-square-dance-back-row.mp4"
+    },
+    {
+      "id": "eighth-floor-elevator",
+      "name": "电梯还在八楼",
+      "character": "梁工",
+      "description": "电梯还在八楼，梁工和大肥鱼在门口等。",
+      "durationMs": 24064,
+      "price": 20000,
+      "bytes": 15009811,
+      "sha256": "610ce4f55e2010ededbddfe49f4cc813e6057c91a367ee6bc7b6cadab05b3cf4",
+      "tag": "liangxiang-six-dance-20261206-v2",
+      "gitcodeFile": "02-梁工-电梯还在八楼.mp4",
+      "githubFile": "liangxiang-eighth-floor-elevator.mp4"
+    },
+    {
+      "id": "dinner-is-on-me",
+      "name": "这顿我请",
+      "character": "梁总",
+      "description": "一张桌牌、两部手机，两个人都要请客。",
+      "durationMs": 22080,
+      "price": 20000,
+      "bytes": 15992445,
+      "sha256": "bde8c530f3f19cf21bfc91d0048069de5e3494319dd35e60a48e3c9b87d01105",
+      "tag": "liangxiang-six-dance-20261206-v2",
+      "gitcodeFile": "03-梁总-这顿我请.mp4",
+      "githubFile": "liangxiang-dinner-is-on-me.mp4"
+    },
+    {
+      "id": "ring-toss-thermos",
+      "name": "套中自己的保温杯",
+      "character": "梁神",
+      "description": "梁神看中了夜市套圈摊上的小鲸鱼。",
+      "durationMs": 22080,
+      "price": 20000,
+      "bytes": 11944086,
+      "sha256": "123b48ca58d568affc8124981a1f42220f8c19a9965f5cd545a71f19fc0734be",
+      "tag": "liangxiang-six-dance-20261206-v2",
+      "gitcodeFile": "04-梁神-套中自己的保温杯.mp4",
+      "githubFile": "liangxiang-ring-toss-thermos.mp4"
+    },
+    {
+      "id": "who-pressed-pause",
+      "name": "谁按了暂停",
+      "character": "梁圣",
+      "description": "音乐一停，梁圣的舞步也得停。",
+      "durationMs": 22042,
+      "price": 20000,
+      "bytes": 15468342,
+      "sha256": "f44c829f84745956078897ce64eb73a3b801f4851a64b161d31b901f5b77f7a8",
+      "tag": "liangxiang-six-dance-20261206-v2",
+      "gitcodeFile": "05-梁圣-谁按了暂停.mp4",
+      "githubFile": "liangxiang-who-pressed-pause.mp4"
+    },
+    {
+      "id": "after-closing",
+      "name": "闭馆以后",
+      "character": "梁祖",
+      "description": "博物馆闭馆后，大肥鱼遇上了一位特别的舞伴。",
+      "durationMs": 26708,
+      "price": 20000,
+      "bytes": 18423150,
+      "sha256": "f5fadc594fce64e645e21742368374ace137d8710a502f5f2b1a002dc8abd674",
+      "tag": "liangxiang-six-dance-20261206-v2",
+      "gitcodeFile": "06-梁祖-闭馆以后.mp4",
+      "githubFile": "liangxiang-after-closing.mp4"
+    }
+  ]
+}

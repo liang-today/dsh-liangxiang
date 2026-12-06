@@ -23,6 +23,25 @@ function state(): MarketState {
 }
 
 describe('readable official market chart, independent of the header illustration', () => {
+  it('marks the actual latest position times separately from the future reference points, without fabricating a fill price', () => {
+    const s = state()
+    const candles = [{at:DAY+10*HOUR,open:.6,close:.61,high:.62,low:.59,up_votes:61,down_votes:39,volume:4}]
+    const html = renderToStaticMarkup(<MarketChart state={s} candles={candles} animated={false} />)
+    expect(html.match(/data-liangxiang-market-position-marker=/g)).toHaveLength(2)
+    for (const id of [1, 2]) {
+      const marker = html.match(new RegExp(`<g[^>]*data-liangxiang-market-position-marker="${id}"[^>]*>`))![0]
+      expect(marker).toContain(`data-at="${DAY + 10 * HOUR}"`)
+      expect(marker).toContain('最近投入/调整 10:00')
+      expect(marker).toContain('本段收梁位61.000000%，不是成交价')
+      expect(marker).toContain('data-ratio="0.61"')
+      expect(marker).toContain('当前池：多')
+      expect(marker).toContain(' / 空')
+    }
+    expect(renderToStaticMarkup(<MarketChart state={s} candles={[]} animated={false} />)).not.toContain('data-liangxiang-market-position-marker=')
+    s.market!.batches[0]!.position!.submitted_at = DAY + 25 * HOUR
+    s.market!.batches[1]!.position = null
+    expect(renderToStaticMarkup(<MarketChart state={s} candles={[]} animated={false} />)).not.toContain('data-liangxiang-market-position-marker=')
+  })
   it('keeps the chart footer out of the layout while preserving exact accessible amounts and Chinese batch names', () => {
     const candles = [{ at: DAY + 18 * HOUR, open: .4, high: .6, low: .3, close: .5, up_votes: 10, down_votes: 10, volume: 9_999_999 }]
     const html = renderToStaticMarkup(<MarketChart state={state()} candles={candles} animated={false} />)
@@ -60,11 +79,11 @@ describe('readable official market chart, independent of the header illustration
   })
   it('places a bounded point tooltip on either side of mouse, keyboard and touch positions without escaping the plot', () => {
     for (const width of [240, 360, 760]) for (const height of [140, 272]) for (const x of [0, width / 2, width]) for (const y of [0, height / 2, height]) {
-      const tip = marketTooltipPosition({ x, y, width, height })
+      const tip = marketTooltipPosition({ x, y, width, height }, 94)
       expect(tip.left).toBeGreaterThanOrEqual(8)
       expect(tip.left + tip.width).toBeLessThanOrEqual(width - 8)
       expect(tip.top).toBeGreaterThanOrEqual(8)
-      expect(tip.top + 80).toBeLessThanOrEqual(height - 8)
+      expect(tip.top + 94).toBeLessThanOrEqual(height - 8)
     }
   })
   it('compacts BigInt bubble volume without inventing unknown directional counts', () => {

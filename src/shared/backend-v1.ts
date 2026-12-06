@@ -39,6 +39,7 @@ import {
   type VoteRejectionReason,
   type VoteType,
 } from '../domain/index.ts'
+import { parseIncenseQuota, type IncenseQuota } from './incense-quota.ts'
 import { WireError } from './wire.ts'
 import { parseMarketWallet, type MarketWallet } from './market-v1.ts'
 
@@ -64,9 +65,15 @@ export interface V1Broadcast {
   id: string
   level: BroadcastLevel
   message: string
+  studio_quoted?: true
   starts_at: number
   expires_at: number
   updated_at: number
+}
+
+/** Old Hosts require trimmed wire values. Quote the entire unchanged original when it has edge spaces. */
+export function studioAnnouncementText(line:string):Pick<V1Broadcast,'message'|'studio_quoted'> {
+  return line===line.trim() ? {message:line} : {message:'「'+line+'」',studio_quoted:true}
 }
 
 export { LIANGZI_POLICY_VERSION } from '../domain/index.ts'
@@ -176,6 +183,7 @@ export interface V1Case {
 
 /** Authoritative personal daily spend state (backend-owned). */
 export interface V1PersonalState {
+  quota?: IncenseQuota
   /** Cumulative server wallet. Daily usage and daily spending remain separate. */
   wallet?: MarketWallet
   /** Internal bootstrap reconciliation only; never a separate product row. */
@@ -430,7 +438,8 @@ function parseV1Broadcast(raw: unknown, field: string): V1Broadcast | null {
   return {
     id: requireString(record.id, `${field}.id`),
     level: level as BroadcastLevel,
-    message,
+    message: record.studio_quoted===true && typeof record.id==='string' && record.id.startsWith('studio-') &&
+      message.startsWith('「') && message.endsWith('」') ? message.slice(1,-1) : message,
     starts_at: startsAt,
     expires_at: expiresAt,
     updated_at: requireFinite(record.updated_at, `${field}.updated_at`),
@@ -525,6 +534,7 @@ export function parseV1PersonalState(raw: unknown, field = 'authoritative_person
   }
   return {
     ...(wallet === undefined ? {} : { wallet }),
+    ...(record.quota === undefined ? {} : { quota: parseIncenseQuota(record.quota) }),
     business_date: requireBusinessDate(record.business_date, `${field}.business_date`),
     claimed_effective_tokens: claimed,
     ...(starter === undefined ? {} : { starter_tokens: starter }),

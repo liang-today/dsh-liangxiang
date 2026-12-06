@@ -7,7 +7,7 @@ export type FishAction = 'idle' | 'submit' | 'confirmed' | 'withdraw' | 'long' |
   | 'fullscreen' | 'restore' | 'amount' | 'report' | 'periodic'
   | 'pool' | 'position' | 'newer' | 'older' | 'dismiss' | 'retry' | 'receipt'
 
-export interface FishReaction { id: number, action: FishAction, text?: string, deliberate?: boolean }
+export interface FishReaction { id: number, action: FishAction, text?: string, deliberate?: boolean, pool?: 'all' | 1 | 2 | 3 }
 
 export interface FishFeedbackState {
   active: FishReaction | null

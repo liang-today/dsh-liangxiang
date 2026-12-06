@@ -2,13 +2,19 @@
 export const MARKET_LEGACY_RULE_VERSION = 'liangxiang-market-v1' as const
 export const MARKET_PREVIOUS_RULE_VERSION = 'liangxiang-market-v2' as const
 export const MARKET_RULE_VERSION = 'liangxiang-market-v3' as const
-export type MarketRuleVersion = typeof MARKET_LEGACY_RULE_VERSION | typeof MARKET_PREVIOUS_RULE_VERSION | typeof MARKET_RULE_VERSION
+export const MARKET_SINGLE_RULE_VERSION = 'liangxiang-market-single-v1' as const
+export const MARKET_CAPPED_RULE_VERSION = 'liangxiang-market-single-v2' as const
+export const MARKET_MAX_PROFIT_MULTIPLE = 5
+export function isDailyMarket(rule: unknown): boolean {
+  return rule === MARKET_SINGLE_RULE_VERSION || rule === MARKET_CAPPED_RULE_VERSION
+}
+export type MarketRuleVersion = typeof MARKET_CAPPED_RULE_VERSION | typeof MARKET_SINGLE_RULE_VERSION | typeof MARKET_LEGACY_RULE_VERSION | typeof MARKET_PREVIOUS_RULE_VERSION | typeof MARKET_RULE_VERSION
 
 /** Business hours for new markets only; persisted batches always own their deadlines. */
 export const MARKET_BATCH_HOURS = [[7, 11, 12], [12, 16, 17], [17, 21, 22]] as const
 
 export function isMarketRuleVersion(value: unknown): value is MarketRuleVersion {
-  return value === MARKET_LEGACY_RULE_VERSION || value === MARKET_PREVIOUS_RULE_VERSION || value === MARKET_RULE_VERSION
+  return isDailyMarket(value) || value === MARKET_LEGACY_RULE_VERSION || value === MARKET_PREVIOUS_RULE_VERSION || value === MARKET_RULE_VERSION
 }
 
 export type MarketDirection = 'long' | 'short'
@@ -60,27 +66,49 @@ export function distributeMarketPool(
   }
   const winning = winner === 'long' ? long : short
   const losing = winner === 'long' ? short : long
-  let allocated = 0n
-  const remainders: Array<{ id: number, remainder: bigint }> = []
-  for (const position of positions) {
-    if (position.side !== winner || position.count === 0) continue
-    const product = count(position.count) * losing
-    const profit = product / winning
-    const amount = count(position.count) + profit
-    if (amount > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('market payout exceeds safe integer range')
-    payouts.set(position.id, Number(amount))
-    allocated += profit
-    remainders.push({ id: position.id, remainder: product % winning })
+  for (const [id, profit] of proportionalShares(positions.filter(p => p.side === winner), losing, winning)) {
+    payouts.set(id, profit)
   }
-  remainders.sort((a, b) => a.remainder > b.remainder ? -1 : a.remainder < b.remainder ? 1 : a.id - b.id)
-  const leftover = losing - allocated
-  if (leftover > BigInt(remainders.length)) throw new Error('invalid market remainder')
-  for (let i = 0; i < Number(leftover); i += 1) {
-    const item = remainders[i]
-    if (item === undefined) throw new Error('missing market remainder recipient')
-    payouts.set(item.id, (payouts.get(item.id) ?? 0) + 1)
+  for (const p of positions) {
+    if (p.side !== winner) continue
+    const payout = p.count + payouts.get(p.id)!
+    if (!Number.isSafeInteger(payout)) throw new Error('market payout exceeds safe integer range')
+    payouts.set(p.id, payout)
   }
   return payouts
+}
+
+/** Whole sticks, allocated by the exact fraction. Position creation order breaks exact ties. */
+function proportionalShares(positions: readonly PoolPosition[], total: bigint, weight: bigint): Map<number, number> {
+  const result = new Map<number, number>()
+  let allocated = 0n
+  const tails = positions.map(p => {
+    const product = count(p.count) * total
+    const share = product / weight
+    if (share > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('market share exceeds safe integer range')
+    result.set(p.id, Number(share))
+    allocated += share
+    return {id:p.id, remainder:product % weight}
+  }).sort((a,b) => a.remainder > b.remainder ? -1 : a.remainder < b.remainder ? 1 : a.id-b.id)
+  for (const {id} of tails.slice(0, Number(total - allocated))) result.set(id, result.get(id)! + 1)
+  return result
+}
+
+/** At lock, return only the oversubscribed side's excess. All remaining stakes use ordinary pool shares. */
+export function marketLockRefunds(positions: readonly PoolPosition[]): Map<number, number> {
+  let long = 0n, short = 0n
+  for (const p of positions) {
+    if (p.side === 'long') long += count(p.count)
+    else short += count(p.count)
+  }
+  const side = long > short ? 'long' : 'short'
+  const large = side === 'long' ? long : short
+  const small = side === 'long' ? short : long
+  const limit = small * BigInt(MARKET_MAX_PROFIT_MULTIPLE)
+  if (small === 0n || large <= limit) return new Map()
+  const majority = positions.filter(p => p.side === side && p.count > 0)
+  const retained = proportionalShares(majority, limit, large)
+  return new Map(majority.map(p => [p.id, p.count - retained.get(p.id)!]))
 }
 
 /** Resolve an explicit local business hour without assuming a fixed UTC offset. */

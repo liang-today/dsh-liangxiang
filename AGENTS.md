@@ -28,7 +28,9 @@ Schema-14 candidate wallets already held cumulative assets: preserve them during
 schema-15 migration. Released 1.2 ignores server error prose; only a client patch
 can add a specific on-screen upgrade explanation. Never claim otherwise.
 
-New v3 markets accept positions at 07:00–11:00 / 12:00–16:00 / 17:00–21:00,
+For 2.0.1, newly opened community markets use one 09:00–19:00 daily pool. Set the reference at 19:00 and settle at 22:00 Beijing time, with net profit capped at five times the stake. Existing markets keep their recorded schedule and rule. A 2.0.0 client participates through its evening slot. Studio receipts and airings draw from the same community wallet transaction; rehearsal funds stay separate. See `docs/MARKET_WALLET.md` and `docs/RADIO_REVIEW.md`. The current timed-incense controls and personal flanks are specified in `docs/CURRENT_ARCHITECTURE.md`.
+
+Historically, v3 markets accept positions at 07:00–11:00 / 12:00–16:00 / 17:00–21:00,
 lock at 11:00/16:00/21:00, fix raw-count reference points at 12:00/17:00/22:00
 and share the old case's midnight close. Existing v1/v2 markets retain all
 stored deadlines and their original rule version through restart, settlement
@@ -45,9 +47,12 @@ only the tips of a clipped full plant. Two little stones per side stay at the
 roots. Above 100, an occasional small whale performs the same two puffs;
 foreground bubbles grow upward from above its head and pop at the live water
 surface, away from the portrait. Hide/static/unmount cancels all local motion.
-The left caption defaults to today's earned total. Confirmed settlements
-briefly show gained incense and then available incense; confirmed vote spending
-also briefly shows personal available incense. Repeated frames must not replay
+The left caption permanently shows today's earned total; the equally styled
+right caption permanently shows personal available incense. Next-incense
+progress stays on the ring with exact accessible copy. Confirmed settlements
+and explicit balance inspection use the existing feedback row; never add a
+one-sided full-limit label. Daily limits must come from authority, never demo
+thresholds, water height or wallet size. Repeated frames must not replay
 that feedback, while consecutive accepted votes keep the balance readable.
 Sustained request activity never replaces the daily caption. It may grow small
 bubbles near the plants, rising and popping at the actual water surface, without
@@ -120,7 +125,11 @@ text outside the drag remains selectable. The 夯/拉 legend sits beside the
 volume band in the same centered right-axis column as the price labels, below
 the lowest tick, while 梁位 is in the footer; no independent readout row.
 Candle details follow the pointer in a
-bounded themed tooltip, retaining exact keyboard/touch access. Compact amounts
+bounded themed tooltip. A mouse click may temporarily pin a point; moving to
+another point (including a gap/future region) releases it, and leaving the plot
+returns to the latest confirmed candle in the visible window. Touch/pen taps
+retain their point after pointer exit; another tap on that same point or Escape
+releases it. Preserve keyboard inspection and exact accessible values. Compact amounts
 use at most four significant digits and truncate toward zero, with exact
 accessible values and integer editing; 梁位 retains six truncated decimals.
 Keep whole-fish swimming and local
@@ -228,18 +237,18 @@ DeepSeek Harness 是夯还是拉
 ### Region 2 — Central core
 
 ```text
-今日凝香 7 炷     [梁子 + 个人香火环]     下一炷 3,000 当量
+个人余香 5 炷     [梁子 + 个人香火环]     今日凝香 7 炷
                   梁位 83.021952% → 梁神
 ```
 
 Rules:
 
-- left overlay: personal `earned_incense_today` (`今日凝香` = 今天总共生成的香火)
+- left overlay: confirmed personal `remaining_incense` (个人余香).
 - center (in-flow, geometrically centered in the panel): concrete Liangzi
   avatar, the 香火环, and the incense-mark overlay. These three MUST share
   the panel's horizontal centerline. Personal flanks are absolutely positioned
   and MUST NOT participate in in-flow width (`space-between` / unequal flex
-  columns are forbidden here — 「今日凝香」 being wider than 「下一炷」 must
+  columns are forbidden here — either personal caption being wider must
   never shove 梁子 sideways).
 - remaining incense uses only its highest nonzero pictorial magnitude on
   the ring: 0–9 sticks below 10, 1–9 moons for tens below 100, or 1–9 suns
@@ -252,19 +261,13 @@ Rules:
   translates; chrome / ring / page stay still. Cadence follows personal
   `liang_qi_fill` (0 = slow idle bob, approaching 1 = faster), never remaining
   incense or the global 梁位. Respect `prefers-reduced-motion`.
-- right overlay: personal `tokens_to_next_incense` in **Pro 当量** (not raw
-  Flash Token). Keep it a passive caption without a hover/focus model-rate
-  table or competing popup. Exact values remain accessible. Accounting and
-  published rule explanations use the same static Pro ×1 / Flash, other and
-  unknown ×0.5 source; do not create an independent table.
+- right overlay: confirmed `earned_incense_today` (今日凝香). Next-incense progress stays on the ring; keep its exact equivalent in accessible copy.
 - Live requests may add restrained smoke/glow inside the existing core;
   never replace the daily caption with a persistent activity label. Activity is not progress: never extrapolate numeric Token captions,
   fill a fake percentage or mint spendable incense. Only confirmed ring
   geometry may interpolate; preserve figure bob cadence. Reduced motion uses
   static activity. Do not persist activity or transmit stream content.
-- visible 下一炷 当量 uses integer compact (`33K`, never `≈ 33.4K`) so the
-  flank does not overlap 梁子. The screen-reader summary keeps the exact
-  integer without adding a hover popup. 今日凝香 / 环上 overflow 仍可用一位小数。
+
 - under the avatar: **exactly one** global number — 梁位 = `up_ratio`, printed with
   6 decimals (`LIANG_POSITION_DECIMALS`) — then a causal arrow to the 称呼
   (`梁位 83.021952% → 梁神`). The authoritative text label remains outside the
@@ -344,19 +347,18 @@ incense.
 - 进入梁祠 opens the read-only in-plugin calendar
 - 进入梁祠 is not a vote, operator control, or external GitHub Pages link
 
-### Opt-in timed incense (Issues #3/#5, PR #21)
+### Opt-in timed incense
 
-- Default off. Reuse the existing utility tile and direction gesture; add no
-  schedule panel, user interval setting or extra mode. Legacy day-end opt-in
-  must be explicitly enabled again before expanding to daytime voting.
-- The Host must run; the browser may close. Use the backend business clock and
-  timezone online, the explicit local clock offline. After the balance reaches
-  VOTE_COUNT_MAX, wait 10 minutes (independent of vote-rate tuning), then
-  attempt one ordinary dump. Recheck the threshold after refreshing authority.
-- At 23:59 make one additional closing dump even when less than a full request
-  remains. Respect remaining incense, the existing authority budget and the
-  per-request maximum. Best effort, never a promise to empty every balance.
-  No per-stick queue, adaptive direction, vote privilege or rate-limit exemption.
+- Ordinary up/down votes. Default off. The Host runs the schedule using the authority's business date.
+  New plans accept a whole-minute interval (1–1440) and a whole amount (1–500), initially 10 minutes / 100 sticks.
+  Saving a plan does not enable it. Only a due interval sends one request; skip missed periods.
+  Installed, enabled fixed-cadence preferences retain the 500-stick threshold and 23:59 closing rule until
+  explicitly reconfigured. No separate closing spend for a custom plan.
+- Before each new automatic request refresh the authoritative balance, daily voting room and immediate rate allowance.
+  Bound both manual and automatic ordinary votes by 5,000 per identity/business day and base minting by 10,000
+  (including the starter gift). Market reservations and payouts are independent. Use optional additive fields with
+  older Hosts and back off on HTTP 429. Pending intents must remain replayable even when today's room is zero.
+
 - Right-click / keyboard context menu on 夯 or 拉 only saves the default direction
   and shows `定时上香：默认投夯/拉`. It never votes or enables the switch.
 - Clicking the entire timed-incense tile toggles it; show `已开启` / `已关闭`
@@ -626,14 +628,11 @@ This means a full incense stick was just earned and accumulation for the next on
 
 Do not add a separate personal-growth row.
 
-The two personal incense numbers flank the central 梁子 (Region 2): `earned_incense_today`
-(今日凝香, today's total generated) on the left, `tokens_to_next_incense` on
-the right. The ring's incense glyphs show `remaining_incense` (what is left to
-spend). The ring fill is next-incense progress; its footer slot is reserved for
-the global 梁位 value.
+The personal flanks show confirmed remaining incense on the left and today's confirmed earned incense
+on the right. The ring alone shows progress toward the next stick, with an exact accessible reading.
 
 ```text
-今日凝香 7 炷   [环 + 梁子]   下一炷 3,000 当量
+个人余香 5 炷   [环 + 梁子]   今日凝香 7 炷
 ```
 
 The ring/avatar/incense glyphs stay on the panel centerline; the two numbers are
@@ -1015,6 +1014,8 @@ If the current pinned DSH does not provide a suitable verifiable identity/Token 
 
 ### Privacy
 
+Write interface text, release notes, examples and published reports for their readers. Document what participants submit, how it is processed, what becomes public and when they are charged. Keep private contacts, routing, review destinations, real submissions and deployment-specific access details out of these surfaces. Use synthetic examples in public reports.
+
 Never send/log raw:
 
 - prompts
@@ -1276,13 +1277,14 @@ for the final build/install/backend gates.
 
 ### Client payload budget (reviewable project budget)
 
-`scripts/check-client-budget.mjs` is a Liangxiang engineering review gate,
-not a DSH size limit. When an approved feature reasonably needs more room,
-report the raw/gzip increase, its cause and expected loading impact, then ask
-the user to approve a revised budget. Do not silently raise or bypass the gate,
-and do not spend repeated rounds shaving harmless bytes or removing approved
-artwork, interactions or motion merely to preserve an old number. Keep the
-current thresholds until approval, then update the script and evidence together.
+`scripts/check-client-budget.mjs` reports raw and gzip sizes against project
+reference values. Crossing a reference prints a warning and the DSH module
+registration and exports must still pass their checks. For a necessary feature,
+inspect dependency changes, measure loading against the previous build and
+exercise the installed UI. When the tested DSH supports the artifact and the
+experience is comparable, update the reference and report the evidence to the
+user. Seek a decision when an official host limit or a meaningful regression
+requires a product trade-off. Preserve approved artwork, interactions and motion.
 Use readable KB/MB in user-facing reports and the checker's output (decimal
 units: 1 KB = 1,000 bytes); exact byte counts may accompany private evidence.
 

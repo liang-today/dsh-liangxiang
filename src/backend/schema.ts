@@ -1,5 +1,5 @@
 /**
- * SQLite schema (v16) for the Liangxiang backend.
+ * SQLite schema (v18) for the Liangxiang backend.
  *
  * Design notes that matter for the frozen invariants:
  *
@@ -30,7 +30,8 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { VOTE_COUNT_MAX } from '../domain/index.ts'
 
-export const BACKEND_SCHEMA_USER_VERSION = 16
+import { theaterTicketTables } from './theater-schema.ts'
+export const BACKEND_SCHEMA_USER_VERSION = 18
 
 const DDL = `
 CREATE TABLE IF NOT EXISTS daily_liang_case (
@@ -463,6 +464,42 @@ export function migrate(db: DatabaseSync): void {
       if (current < 16) db.exec(DDL_V4)
       if (current < 16 && !tableColumns(db, 'liang_archive_meta').includes('reset_version')) {
         db.exec('ALTER TABLE liang_archive_meta ADD COLUMN reset_version INTEGER NOT NULL DEFAULT 0 CHECK (reset_version >= 0)')
+      }
+      if (current < 17) {
+        // Retain the existing device binding for quota accounting after an operator unbind.
+        // Only registered identities take part; no new client identifier is collected.
+        db.exec(DDL_V2)
+        db.exec(DDL_V6_GRANT)
+        if (!tableColumns(db, 'daily_incense_state').includes('spent_before_reset')) {
+          db.exec('ALTER TABLE daily_incense_state ADD COLUMN spent_before_reset INTEGER NOT NULL DEFAULT 0')
+          // A previous operator reset can clear public participation while preserving the wallet journal.
+          db.exec(`WITH spent AS (
+            SELECT installation_id,business_date,-SUM(available_delta) amount FROM incense_wallet_entry
+            WHERE kind='vote' GROUP BY installation_id,business_date)
+            UPDATE daily_incense_state SET spent_before_reset=spent.amount-used_incense FROM spent
+            WHERE daily_incense_state.installation_id=spent.installation_id AND daily_incense_state.business_date=spent.business_date
+              AND spent.amount>daily_incense_state.used_incense`)
+        }
+        db.exec(`CREATE TABLE IF NOT EXISTS incense_quota_binding (
+          installation_id TEXT PRIMARY KEY, device_fingerprint TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS ix_incense_quota_device ON incense_quota_binding(device_fingerprint);
+        INSERT OR IGNORE INTO incense_quota_binding SELECT installation_id,device_fingerprint FROM community_identity
+          WHERE device_fingerprint IS NOT NULL AND device_fingerprint<>'';
+        INSERT OR IGNORE INTO incense_quota_binding SELECT installation_id,device_fingerprint FROM starter_incense_grant
+          WHERE device_fingerprint<>'';
+        CREATE TRIGGER IF NOT EXISTS incense_quota_bind_insert AFTER INSERT ON community_identity
+          WHEN NEW.device_fingerprint IS NOT NULL AND NEW.device_fingerprint<>''
+            AND NOT EXISTS(SELECT 1 FROM incense_quota_binding WHERE installation_id=NEW.installation_id)
+          BEGIN INSERT OR IGNORE INTO incense_quota_binding VALUES(NEW.installation_id,NEW.device_fingerprint); END;
+        CREATE TRIGGER IF NOT EXISTS incense_quota_bind_update AFTER UPDATE OF device_fingerprint ON community_identity
+          WHEN NEW.device_fingerprint IS NOT NULL AND NEW.device_fingerprint<>''
+            AND NOT EXISTS(SELECT 1 FROM incense_quota_binding WHERE installation_id=NEW.installation_id)
+          BEGIN INSERT OR IGNORE INTO incense_quota_binding VALUES(NEW.installation_id,NEW.device_fingerprint); END;`)
+      }
+      if (current < 18) {
+        db.exec(theaterTicketTables)
+        db.exec('CREATE INDEX IF NOT EXISTS ticket_owner_edition ON ticket(owner,program,version,expires_at)')
       }
       db.exec(`PRAGMA user_version = ${BACKEND_SCHEMA_USER_VERSION}`)
     }

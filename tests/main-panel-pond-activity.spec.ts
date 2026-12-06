@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { attachMainPanelPondActivity } from '../src/client/MainPanelPond.tsx'
+import { attachMainPanelPondActivity, condensationBubbleCount } from '../src/client/MainPanelPond.tsx'
 
 function scene(depth = 80) {
   const visibility = new Set<() => void>(), changes = new Set<() => void>()
@@ -23,7 +23,7 @@ function scene(depth = 80) {
   const makeBubble = (side: string) => ({ dataset: { side } as Record<string, string>, hidden: true,
     style: { setProperty(key: string, value: string) { Object.assign(this, { [key]: value }) } } as unknown as CSSStyleDeclaration,
     animate, querySelector: () => ({ animate }) })
-  const bubbles = [makeBubble('left'), makeBubble('right')]
+  const bubbles = Array.from({length:8},(_,i)=>makeBubble(i%2?'right':'left'))
   const root = {
     dataset: { streaming: 'true', active: 'true', motion: 'true', available: 'true', waterDrop: String(128 - depth) }, isConnected: true,
     getBoundingClientRect: () => ({ left: 0, top: 0 }),
@@ -48,6 +48,28 @@ function scene(depth = 80) {
 afterEach(() => { vi.clearAllTimers();vi.useRealTimers();vi.unstubAllGlobals() })
 
 describe('request-only plant bubble lifecycle', () => {
+  it('scales a small bounded receipt burst without replaying the same frame or initial history', async () => {
+    vi.useFakeTimers();const s=scene();s.change({streaming:'false'})
+    const stop=attachMainPanelPondActivity(s.root)
+    s.change({settlement:'1',condensed:'1'})
+    await vi.advanceTimersByTimeAsync(6_000)
+    expect(s.animated).toHaveLength(6)
+    s.change({settlement:'1',condensed:'1'})
+    await vi.advanceTimersByTimeAsync(6_000)
+    expect(s.animated).toHaveLength(6)
+    s.change({settlement:'2',condensed:'16'})
+    await vi.advanceTimersByTimeAsync(200)
+    s.change({settlement:'3',condensed:'0'})
+    await vi.advanceTimersByTimeAsync(9_000)
+    expect(s.animated).toHaveLength(20)
+    expect(s.bubbles.every(b=>b.hidden)).toBe(true);expect(vi.getTimerCount()).toBe(0)
+    stop()
+    const historical=scene();historical.change({streaming:'false',settlement:'9',condensed:'16'})
+    const end=attachMainPanelPondActivity(historical.root)
+    await vi.advanceTimersByTimeAsync(9_000);expect(historical.animated).toHaveLength(0);end()
+    expect([0,1,2,8,16,1000,NaN].map(condensationBubbleCount)).toEqual([0,3,4,6,7,7,0])
+  })
+
   it.each([0, 4, 8])('does not invent water or run a bubble timer at depth %s', async depth => {
     vi.useFakeTimers();const s = scene(depth), stop = attachMainPanelPondActivity(s.root)
     await vi.advanceTimersByTimeAsync(20_000)
@@ -62,7 +84,7 @@ describe('request-only plant bubble lifecycle', () => {
     const size = parseFloat(bubble.style.width)
     expect(bubble.hidden).toBe(false);expect(bubble.dataset.stage).toBe('rise')
     expect(y).toBeGreaterThan(surface);expect(y + size / 2).toBeLessThanOrEqual(136)
-    expect(size).toBeGreaterThanOrEqual(3.5);expect(size).toBeLessThanOrEqual(8)
+    expect(size).toBeGreaterThanOrEqual(3.5);expect(size).toBeLessThanOrEqual(18)
     expect(s.animated[1]?.frames).toEqual([{ transform: 'scale(.3)', opacity: .42 }, { transform: 'scale(1)', opacity: .72 }])
     s.setWave(2)
     await vi.advanceTimersByTimeAsync(Number(s.animated[0]!.options.duration))
@@ -75,11 +97,11 @@ describe('request-only plant bubble lifecycle', () => {
     vi.useFakeTimers();const s = scene(), stop = attachMainPanelPondActivity(s.root)
     await vi.advanceTimersByTimeAsync(200)
     expect(s.bubbles[0]?.hidden).toBe(false);expect(s.bubbles[1]?.hidden).toBe(true)
-    await vi.advanceTimersByTimeAsync(2_800)
+    await vi.advanceTimersByTimeAsync(1_200)
     expect(s.bubbles[1]?.hidden).toBe(false)
     await vi.advanceTimersByTimeAsync(120_000)
-    expect(vi.getTimerCount()).toBeLessThanOrEqual(8)
-    expect(s.animated.filter(a => !a.cancel.mock.calls.length).length).toBeLessThanOrEqual(4)
+    expect(vi.getTimerCount()).toBeLessThanOrEqual(18)
+    expect(s.animated.filter(a => !a.cancel.mock.calls.length).length).toBeLessThanOrEqual(16)
     stop();expect(vi.getTimerCount()).toBe(0)
     expect(s.animated.every(a => a.cancel.mock.calls.length === 1)).toBe(true)
     expect(s.disconnect).toHaveBeenCalledOnce();expect(s.listeners()).toBe(0)

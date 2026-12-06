@@ -17,6 +17,7 @@
  * from one published backend snapshot, and a vote only moves the personal
  * balance until the next snapshot arrives.
  */
+import type { StudioIntent, TheaterWallet } from '../shared/theater.ts'
 import type { UsageObservationOrigin } from '../compat/dsh/usage-observer.ts'
 import { createHash } from 'node:crypto'
 import { DEFAULT_TOKEN_PER_INCENSE, type DailyLiangCase, type LiangHistoryArchive, type VoteResult } from '../domain/index.ts'
@@ -42,8 +43,8 @@ import { generateCommunityKeypair, type CommunityKeypair } from './community-key
 import type { LiangHostService, VoteOutcome } from './service.ts'
 import { UsageProjection, type UsageProjectionSink } from './usage-projection.ts'
 import type { DailyUsageRecord, SessionUsageWatermark } from './usage-ledger.ts'
-import { parseV1SnapshotResponse } from '../shared/backend-v1.ts'
-import { MARKET_LEGACY_CANDLE_INTERVAL_MS, type MarketCandlesResponse, type MarketHistoryResponse, type MarketPositionRequest, type MarketPositionResponse, type MarketState, type MarketStreamEvent, type MarketWallet } from '../shared/market-v1.ts'
+import { parseV1SnapshotResponse, V1_ERROR_CODES } from '../shared/backend-v1.ts'
+import { MARKET_LEGACY_CANDLE_INTERVAL_MS, reconcileMarketFrame, type MarketCandlesResponse, type MarketHistoryResponse, type MarketPositionRequest, type MarketPositionResponse, type MarketState, type MarketStreamEvent, type MarketWallet } from '../shared/market-v1.ts'
 import type { MarketCandlesQuery, MarketHistoryQuery } from './market-query.ts'
 import { snapshotRefreshMs } from '../shared/snapshot-cadence.ts'
 
@@ -477,6 +478,7 @@ export class BackendLiangService implements LiangHostService {
           this.usage.effectiveTokensFor(this.businessDate),
           this.displayBaseline,
         ),
+        ...(personal.quota === undefined ? {} : { quota: personal.quota }),
         usedIncenseToday: personal.used_incense,
         remainingIncense: personal.remaining_incense,
         tokenPerIncense: personal.token_per_incense,
@@ -623,6 +625,18 @@ export class BackendLiangService implements LiangHostService {
     return run
   }
 
+  async theater(order?: StudioIntent, practice?: string): Promise<TheaterWallet> {
+    if (!this.client.theater) throw new BackendClientError('点映与请愿暂未开放。', 404, 'theater_unavailable')
+    const owner = this.requireIdentity()
+    const generation = this.marketGeneration
+    const wallet = await this.client.theater(owner, order, practice)
+    if (this.disposed || owner !== this.installationId || generation !== this.marketGeneration) {
+      throw new BackendClientError('社区连接已切换，请用原单号核对回执。', 409, 'authority_changed')
+    }
+    if (order && wallet.funding === 'community') void this.refreshBootstrap()
+    return wallet
+  }
+
   async marketPosition(intent: MarketPositionRequest): Promise<MarketPositionResponse> {
     const id = this.requireIdentity()
     const generation = this.marketGeneration
@@ -659,7 +673,13 @@ export class BackendLiangService implements LiangHostService {
   }
 
   private adoptPersonalState(personal: V1PersonalState): void {
-    const current = this.personal?.wallet
+    const previous = this.personal
+    const current = previous?.wallet
+    if (personal.quota && previous?.quota && personal.business_date === previous.business_date) {
+      personal = { ...personal, quota: { ...personal.quota,
+        vote_remaining: Math.min(previous.quota.vote_remaining, personal.quota.vote_remaining),
+        mint_remaining: Math.min(previous.quota.mint_remaining, personal.quota.mint_remaining) } }
+    }
     this.personal = personal
     if (current !== undefined && (personal.wallet === undefined || current.version > personal.wallet.version)) this.adoptWallet(current)
     const wallet = this.personal.wallet
@@ -689,13 +709,10 @@ export class BackendLiangService implements LiangHostService {
     // Neither projected balance can order the incoming own-position snapshot.
     const incomingWalletVersion = state.wallet.version
     const previous = this.marketState
-    const privateStale = previous !== null && (state.wallet.version < this.marketWalletVersion
-      || (state.wallet.version === this.marketWalletVersion && state.server_time < previous.server_time))
-    if (privateStale) state = { ...state, wallet: previous.wallet,
-      market: state.server_time >= previous.server_time && state.market !== null && previous.market?.id === state.market.id
-        ? { ...state.market, batches: state.market.batches.map(batch => ({ ...batch,
-          position: previous.market?.batches.find(prior => prior.batch === batch.batch)?.position ?? null })) }
-        : previous.market }
+    if (previous) {
+      const merged = reconcileMarketFrame(previous, state, this.marketWalletVersion)
+      state = { ...state, market:merged.market, wallet:merged.keepPrivate ? previous.wallet : state.wallet }
+    }
     this.marketWalletVersion = Math.max(this.marketWalletVersion, incomingWalletVersion)
     this.marketReadFailure = null
     const wallet = this.personal?.wallet
@@ -1150,32 +1167,9 @@ export class BackendLiangService implements LiangHostService {
   }
 
   private reportFailure(label: string, error: unknown): void {
-    if (error instanceof BackendClientError) {
-      if (error.code === 'wallet_has_assets') {
-        this.warn(`[${PLUGIN_PACKAGE_NAME}] community wallet has assets; restore the original identity key to regain access`)
-        return
-      }
-      if (error.code === 'device_conflict') {
-        this.warn(
-          `[${PLUGIN_PACKAGE_NAME}] DEVICE CONFLICT: this device fingerprint is already bound to `
-          + `another installation (the key was re-generated, or the DSH profile was copied from `
-          + `another machine). Recover: mint a fresh key (delete the identity in `
-          + `$DSH_HOME/storages/liangxiang.json / pnpm run reset:identity, then restart) and POST `
-          + `/v1/identity/rekey, or ask the operator to run `
-          + `node lib/backend-cli.js identity unbind.`,
-        )
-        return
-      }
-      if (error.code === 'rekey_cooldown') {
-        this.warn(
-          `[${PLUGIN_PACKAGE_NAME}] REKEY COOLDOWN: ${error.message}. `
-          + `Wait, or ask the operator to run node lib/backend-cli.js identity unbind to force it.`,
-        )
-        return
-      }
-    }
-    const message = error instanceof Error ? error.message : String(error)
-    this.warn(`[${PLUGIN_PACKAGE_NAME}] backend ${label} failed: ${message}`)
+    const status = error instanceof BackendClientError && error.status !== null ? ` HTTP ${error.status}` : ''
+    const code = error instanceof BackendClientError && V1_ERROR_CODES.some(known => known === error.code) ? ` (${error.code})` : ''
+    this.warn(`[${PLUGIN_PACKAGE_NAME}] backend ${label} failed${status}${code}: ${authorityFailureReason(error)}`)
   }
 
   private setAuthorityAvailable(available: boolean): void {
@@ -1213,7 +1207,7 @@ function authorityFailureReason(error: unknown): string {
       case 'admission_ticket_exhausted': return '暂无可用入梁券'
       case 'admission_rate_limited': return '领券人数过多，请稍后重试'
       case 'device_conflict': return '本设备已绑定另一份梁相身份'
-      case 'rekey_proof_required': return '请恢复原身份文件，或联系管理员核实空钱包后解绑设备'
+      case 'rekey_proof_required': return '请恢复原身份文件。若无法恢复，请联系社区支持。'
       case 'rekey_cooldown': return '身份刚刚使用过，请在重置冷却结束后重试'
       case 'wallet_has_assets': return '原身份仍有香火，请恢复原身份凭据后连接；资产已保留'
       case 'wallet_upgrade_required': return WALLET_CLIENT_UPGRADE_HINT

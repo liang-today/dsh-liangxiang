@@ -1,3 +1,4 @@
+import type { StudioIntent, TheaterWallet } from '../shared/theater.ts'
 import type { UsageObservationOrigin } from '../compat/dsh/usage-observer.ts'
 import type { LiangxiangWireState, WireVoteRequest } from '../shared/wire.ts'
 import type { LiangHostService, VoteOutcome } from './service.ts'
@@ -63,6 +64,11 @@ export class AuthoritySlot implements LiangHostService {
   market(): Promise<MarketState> {
     if (this.inner.market === undefined) return Promise.reject(new BackendClientError('community market is unavailable in this mode', 404, 'market_unavailable'))
     return this.inner.market()
+  }
+
+  theater(order?: StudioIntent, practice?: string): Promise<TheaterWallet> {
+    if (!this.inner.theater) return Promise.reject(new BackendClientError('请连接社区后进入点映与请愿。', 404, 'theater_unavailable'))
+    return this.inner.theater(order,practice)
   }
 
   marketPosition(intent: MarketPositionRequest): Promise<MarketPositionResponse> {

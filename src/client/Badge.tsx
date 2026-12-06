@@ -1,3 +1,5 @@
+import { DAILY_VOTE_FULL } from '../shared/incense-quota.ts'
+import { DEFAULT_INCENSE_SCHEDULE, type IncenseSchedule } from '../shared/day-end.ts'
 import { updateLocalStats } from './local-stat-lock.ts'
 /**
  * 梁相 entry + panel container.
@@ -329,9 +331,15 @@ export function LiangxiangBadge(): ReactElement {
     playVolumePreview()
   }, [])
   const [liangciOpen, setLiangciOpen] = useState(false)
-  const closeLiangci = useCallback(() => {
+  const closeLiangci = useCallback((keyboardClose?: boolean) => {
+    const keyboard = keyboardClose ?? modalOpenedByKeyboard.current
     quietRitualReturn(modalOpenedByKeyboard.current)
     setLiangciOpen(false)
+    requestAnimationFrame(() => {
+      const target = anchorRef.current?.querySelector<HTMLButtonElement>('[data-liangxiang-liangci-entry]')
+      if (keyboard) target?.focus({ preventScroll: true })
+      else target?.blur()
+    })
   }, [quietRitualReturn])
   const [marketOpen, setMarketOpen] = useState(false)
   const marketReturnTarget = useRef<HTMLButtonElement | null>(null)
@@ -354,7 +362,7 @@ export function LiangxiangBadge(): ReactElement {
         setWelcomeVisible(false)
       },
       (error: unknown) => {
-        console.warn(`[dsh-liangxiang] welcome mode selection failed: ${error instanceof Error ? error.message : String(error)}`)
+        console.warn('[dsh-liangxiang] welcome mode selection failed', error instanceof LiveTransportError ? error.status : '')
       },
     )
   }, [store])
@@ -776,7 +784,9 @@ export function LiangxiangBadge(): ReactElement {
 
   const onVote = (voteType: VoteType, count = 1): void => {
     if (voteInFlight.current) return
-    const remainingBefore = store.getSnapshot().personal.remainingIncense
+    const latest = store.getSnapshot()
+    if (latest.quota?.vote_remaining === 0) { setVoteFeedback(DAILY_VOTE_FULL); return }
+    const remainingBefore = Math.min(latest.personal.remainingIncense, latest.quota?.vote_remaining ?? Infinity)
     if (remainingBefore <= 0) {
       onInsufficientVote(voteType)
       return
@@ -823,7 +833,7 @@ export function LiangxiangBadge(): ReactElement {
         }
       },
       (error: unknown) => {
-        console.warn(`[dsh-liangxiang] 打梁失败: ${error instanceof Error ? error.message : String(error)}`)
+        console.warn('[dsh-liangxiang] 打梁失败', error instanceof LiveTransportError ? error.status : '')
         setVoteFeedback(error instanceof LiveTransportError && error.status === 429
           ? VOTE_RATE_LIMITED
           : '打梁失败，请稍后重试')
@@ -915,19 +925,25 @@ export function LiangxiangBadge(): ReactElement {
     clearCharge()
   }
 
-  const changeDayEnd = (voteType?: VoteType): void => {
+  const changeDayEnd = async (voteType?: VoteType, schedule?: IncenseSchedule): Promise<boolean> => {
     const current = state.dayEnd
-    if (dayEndSaving.current || !current?.available) return
+    if (dayEndSaving.current || !current?.available) return false
     clearCharge()
     dayEndSaving.current = true
     setDayEndPending(true)
-    const preferences = { enabled: voteType === undefined ? !current.enabled : current.enabled, voteType: voteType ?? current.voteType }
-    store.setDayEndPreferences(preferences).then(
-      () => setVoteFeedback(voteType === undefined
-        ? (preferences.enabled ? '已开启定时上香' : '已关闭定时上香')
-        : `定时上香：默认投${voteType === 'up' ? '夯' : '拉'}`),
-      () => setVoteFeedback('定时设置未保存，请稍后重试'),
-    ).finally(() => { dayEndSaving.current = false; setDayEndPending(false) })
+    const toggle = voteType === undefined && schedule === undefined
+    const plan = schedule ?? current.schedule ?? (toggle && !current.enabled ? DEFAULT_INCENSE_SCHEDULE : undefined)
+    const preferences = { enabled: toggle ? !current.enabled : current.enabled, voteType: voteType ?? current.voteType,
+      ...(plan ? { schedule: plan } : {}) }
+    try {
+      await store.setDayEndPreferences(preferences)
+      setVoteFeedback(schedule ? '定时设置已保存' : toggle
+        ? (preferences.enabled ? '已开启定时上香' : '已关闭定时上香') : `定时上香：默认投${voteType === 'up' ? '夯' : '拉'}`)
+      return true
+    } catch {
+      setVoteFeedback('定时设置未保存，请稍后重试')
+      return false
+    } finally { dayEndSaving.current = false; setDayEndPending(false) }
   }
   const onReconcileAsk = (): void => {
     setModeConfirmOpen(false)
@@ -980,7 +996,7 @@ export function LiangxiangBadge(): ReactElement {
           : '已进入在线模式 · 重新连接天庭')
       },
       (error: unknown) => {
-        console.warn(`[dsh-liangxiang] mode change failed: ${error instanceof Error ? error.message : String(error)}`)
+        console.warn('[dsh-liangxiang] mode change failed', error instanceof LiveTransportError ? error.status : '')
         setModeConfirmOpen(false)
         setVoteFeedback(target === 'online' ? '无法连接天庭，仍保持离线模式' : '切换离线模式失败，请稍后重试')
       },
@@ -1099,7 +1115,8 @@ export function LiangxiangBadge(): ReactElement {
           displayUniqueVoters={displayUniqueVoters}
           onVote={onVote}
           dayEndPending={dayEndPending}
-          onDayEndToggle={() => changeDayEnd()}
+          onDayEndToggle={() => { void changeDayEnd() }}
+          onDayEndConfigure={schedule => changeDayEnd(undefined, schedule)}
           onDayEndDirection={type => changeDayEnd(type)}
           onVoteClick={onVoteClick}
           onVotePointerDown={onVotePointerDown}
@@ -1182,9 +1199,10 @@ export function LiangxiangBadge(): ReactElement {
           reducedMotion={reducedMotion}
           onClose={closeLiangci}
           onRetry={() => { void store.loadHistory() }}
+          restoreFocus={false}
         />
       )}
-      {marketOpen && <MarketDialog key={state.authorityMode === 'LOCAL_FAKE_DEV' ? 'local' : 'online'} reducedMotion={reducedMotion} online={state.authorityMode !== 'LOCAL_FAKE_DEV'} onClose={closeMarket} restoreFocus={false}
+      {marketOpen && <MarketDialog sound={soundLevel} key={state.authorityMode === 'LOCAL_FAKE_DEV' ? 'local' : 'online'} reducedMotion={reducedMotion} online={state.authorityMode !== 'LOCAL_FAKE_DEV'} onClose={closeMarket} restoreFocus={false}
         {...(state.snapshot.liangziPolicyVersion === undefined || state.activeCase.id !== state.snapshot.caseId ? {} : {
           presentation: { caseId: state.snapshot.caseId, policyId: state.snapshot.liangziPolicyVersion, title: state.activeCase.title },
         })} />}

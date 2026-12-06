@@ -1,6 +1,18 @@
 # 插件市场：展示来源与发布准备
 
-核对日期：2026-11-08。本文是发布渠道事实索引，不是新的安装教程，也不代表已批准投稿或发布。市场会改变规则，每次正式发布须重新核实；用户安装仍以[安装指南](INSTALL.md)为准。
+## 2.0.1 渠道准备（北京时间 2026-12-07）
+
+| 入口 | 本次复核 | 发布时的动作 |
+| --- | --- | --- |
+| DSH 原生发现 / DSH Find | 公开索引现列 npm 2.0.0，文案仍写早午晚三盘。索引单条记录有简介、图标和版本。 | 发布后确认索引列出 2.0.1，再到原生详情核对日盘说明及安装目标。[索引](https://api.dshfind.com/market/dsh-index.json) |
+| dsh-market / awesome | 独立的梁相 YAML 仍是最初凝香和投票说明。当前核验能读取源 YAML，未能从网站的聚合 JSON 取得有效记录。 | 向目录维护者更新中英文短介绍。展示图取插件默认分支的 `screenshots.json`，保持主界面、梁股、梁祠的顺序，待网站构建后复查。[目录条目](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/blob/main/data/plugins/liang-today__dsh-liangxiang.yml) |
+| 1024 Store | 独立目录 JSON 中的介绍仍写凝香和每日投票。 | 更新目录短介绍，待正式标签及 README 生效后核对详情。[目录条目](https://github.com/imsai-sh/awesome-deepseek-harness-plugins/blob/main/catalog/plugins/liang-today--dsh-liangxiang.json) |
+
+候选搜索卡中文简介为「对话攒香火，夯拉定梁位。每天一盘梁股，晚上十点揭晓，还能点映六态短片、请愿登上梁小号。」英文简介为 “Earn incense through DSH chats, vote on Liangzi, and join the daily market. Watch six voiced shorts or submit a line for the community broadcast.” 市场若支持自定义简介，采用同一组文案。
+
+三张 2.0.1 截图取自实装插件。公开媒体 Release 只含六支影片；插件安装与目录版本以 npm 和插件发行页为准。[安装指南](INSTALL.md)
+
+## 2.0.0 发布前的来源调查（2026-11-08）
 
 ## 先保证哪些入口
 
@@ -22,14 +34,14 @@
 | **[DSHX](https://dshx.io/)** | [搜索接口](https://dshx.io/api/plugins?q=liangxiang)已有梁相；介绍为目录整理，非实时README | [详情接口](https://dshx.io/api/plugins/liang-today-dsh-liangxiang)的icon为空、media为空，README采集日期为2026-10-21；媒体是[独立存储记录](https://github.com/liyown/dshx/blob/468eb00869b52163d24423b22d3e4480fe730d13/apps/framework-hub/src/lib/catalog/operations-v1.media.server.ts) | 条目仍为1.2.1-beta.2、npm安装目标记作unavailable；与其他来源不一致。需重新采集／目录更正及媒体补充，未证实从本仓screenshots自动导入或固定刷新周期 |
 | **dsh-plugin.org** | [中文目录API](https://api.dsh-plugin.org/plugins.zh.json)已收录1.2.0；简介未介绍梁股 | 服务端图片和介绍的生成源码未公开核实，不承诺跟随README | 纳入后续复核；先保证上述重要入口，未知规则保持待核实 |
 
-“当前状态”仅表示本次读取，不是正式2.0上线回执。公开1.2仍是现行正式版，未发布2.0候选不能提前作为已发布能力展示。
+上表状态记录的是 2.0.0 发布前的读取结果。2.0.1 的本轮核验见页首。
 官方format-1说明取自上游源码 `fcc0ad4621`，不是当前隔离DSH全部行为的实测结论；正式发布按届时支持的DSH版本再次打开索引及详情验收，不为研究改动现有3999环境。
 
 ## 三图和介绍的准备方式
 
 | 素材 | 准备规则 | 放在哪里 |
 | --- | --- | --- |
-| 主UI | 第一张；最新正式候选的256px浅蓝水景、梁子、香火环与梁股入口清楚可见，截图不过度放大 | 版本目录如 `assets/product/2.0.0/main.webp` |
+| 主UI | 第一张；最新正式候选的256px浅蓝水景、梁子、香火环与梁股入口清楚可见，截图不过度放大 | 版本目录如 `assets/product/2.0.1/main.webp` |
 | 梁股 | 第二张；K线／潮汐、盘次、个人可用与投入控件可辨，正常窗口，无开发演示标签 | 同目录 `market.webp` |
 | 梁祠 | 第三张；蓝色日历、梁子与日／周／月入口可辨，使用可公开的档案 | 同目录 `liangci.webp` |
 | 搜索图标 | 复用现有梁子品牌图，清晰、留白适当；按重要目录实际支持的icon来源设置并验收 | 原生包icon需确实进入tarball；awesome还需目录icon。作者头像型入口不能假定可由包icon覆盖 |
@@ -44,9 +56,9 @@ awesome的截图声明可采用如下形态；仅在相应文件已存在并通�
 ```json
 {
   "screenshots": [
-    "assets/product/2.0.0/main.webp",
-    "assets/product/2.0.0/market.webp",
-    "assets/product/2.0.0/liangci.webp"
+    "assets/product/2.0.1/main.webp",
+    "assets/product/2.0.1/market.webp",
+    "assets/product/2.0.1/liangci.webp"
   ]
 }
 ```

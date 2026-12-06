@@ -186,17 +186,17 @@ describe('pure caption view and compact incense', () => {
     expect(PERSONAL_INCENSE_CAPTION_CSS).toContain('width:52px')
   })
 
-  it('renders each phase from actual supplied values and honors static motion', () => {
+  it('keeps both facts visible in every feedback phase and honors static motion', () => {
     for (const caption of [
       { view: 'gain', gain: 6, sequence: 1 },
       { view: 'balance', gain: 0, sequence: 2 },
-    ] as const) {
-      const tree = renderDeep(<PersonalIncenseCaption earnedIncenseToday={12_345} remainingIncense={9_999_999} reducedMotion caption={caption} />)
+    ] as const) for (const kind of ['earned', 'available'] as const) {
+      const tree = renderDeep(<PersonalIncenseCaption kind={kind} earnedIncenseToday={12_345} remainingIncense={9_999_999} reducedMotion caption={caption} />)
       const slot = findByAttr(tree, 'data-liangxiang-personal-caption')[0]
       expect(slot?.props['data-reduced-motion']).toBe(true)
-      expect(slot?.props['aria-label']).toBe(caption.view === 'gain' ? '凝香到账6炷' : '个人余香9,999,999炷')
-      expect(textContent(findByAttr(tree, 'data-caption-copy'))).toBe(caption.view === 'gain' ? '凝香到账+6炷' : '个人余香999.9万炷')
-      expect(styleOf(findByAttr(tree, 'data-caption-amount')[0]).fontSize).toBe(caption.view === 'gain' ? '17px' : '11px')
+      expect(slot?.props['aria-label']).toBe(kind === 'earned' ? '今日凝香12,345炷' : '个人余香9,999,999炷')
+      expect(textContent(findByAttr(tree, 'data-caption-copy'))).toBe(kind === 'earned' ? '今日凝香1.23万炷' : '个人余香999.9万炷')
+      expect(styleOf(findByAttr(tree, 'data-caption-amount')[0]).fontSize).toBe(kind === 'earned' ? '13px' : '11px')
     }
     expect(PERSONAL_INCENSE_CAPTION_CSS).toContain('@media(prefers-reduced-motion:reduce)')
   })

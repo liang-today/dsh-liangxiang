@@ -1,5 +1,5 @@
 import {
-  parseMarketState, parseMarketCandlesResponse, parseMarketHistoryResponse, parseMarketPositionResponse,
+  parseMarketState, reconcileMarketFrame, parseMarketCandlesResponse, parseMarketHistoryResponse, parseMarketPositionResponse,
   MARKET_CANDLES_DAY_MAX, MARKET_CANDLES_PAGE_MAX, MARKET_LEGACY_CANDLE_INTERVAL_MS,
   type MarketState, type MarketCandle, type MarketCandleIntervalMs, type MarketReceipt, type MarketPositionRequest,
 } from '../../shared/market-v1.ts'
@@ -191,12 +191,17 @@ export function createMarketSession(transport: MarketTransport = browserMarketTr
   const adopt = (state: MarketState, scope: string): void => {
     if (disposed) return
     const identityChanged = scope !== '' && view.scope !== '' && scope !== view.scope
-    // Wallet versions order confirmed personal transactions; Host clock
-    // projection is not a receipt revision and can run ahead of the backend.
-    // A valid current connection still recovers when its payload is older:
-    // retain the confirmed state while restoring transport status and notice.
-    if (!identityChanged && view.state && (state.wallet.version < view.state.wallet.version
-      || (state.wallet.version === view.state.wallet.version && state.server_time < view.state.server_time))) state = view.state
+    // Another wallet can change the pool while our wallet and the business clock stand still.
+    if (!identityChanged && view.state) {
+      const previous = view.state, merged = reconcileMarketFrame(previous, state)
+      if (merged.keepPrivate) {
+        const advancesPool = merged.market?.revision !== undefined && previous.market?.revision !== undefined &&
+          merged.market.revision > previous.market.revision
+        state = advancesPool ? {...previous, market:merged.market} : previous
+      } else if (merged.market !== state.market) {
+        state = {...state, market:merged.market}
+      }
+    }
     adoptScope(scope)
     const old = view.state
     const market = state.market

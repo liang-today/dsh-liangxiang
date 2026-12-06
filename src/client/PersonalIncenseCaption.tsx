@@ -126,14 +126,13 @@ export const PERSONAL_INCENSE_CAPTION_CSS = `
 [data-@Ccaption] [data-caption-value] { display:flex; align-items:baseline; justify-content:center; gap:1px; width:52px; height:20px; line-height:20px; color:var(--liangxiang-main-deep, ${color.textPrimary}); }
 [data-@Ccaption] [data-caption-unit] { flex:none; }
 [data-@Ccaption] [data-caption-amount] { font-weight:700; white-space:nowrap; }
-[data-@Ccaption][data-view=gain] [data-caption-copy] { animation:@Cgain 1.5s ease both; }
-[data-@Ccaption][data-view=balance] [data-caption-copy] { animation:@Cbalance 2.6s ease both; }
-[data-@Ccaption][data-view=daily] [data-caption-copy] { animation:@Creturn .16s ease both; }
-[data-@Ccaption][data-reduced-motion=true] [data-caption-copy] { animation:none; }
-@keyframes @Cgain { 0%,100%{opacity:0}12%,86%{opacity:1} }
-@keyframes @Cbalance { 0%{opacity:0}8%,100%{opacity:1} }
-@keyframes @Creturn { from{opacity:0}to{opacity:1} }
-@media(prefers-reduced-motion:reduce) { [data-@Ccaption] [data-caption-copy] { animation:none!important; } }
+[data-@Ccaption][data-view=gain] [data-caption-amount],
+[data-@Ccaption][data-kind=available][data-view=balance] [data-caption-amount] { animation:@Csettled .8s ease both; }
+[data-@Ccaption][data-reduced-motion=true] [data-caption-amount] { animation:none; }
+@keyframes @Csettled { 45%{text-shadow:0 0 7px var(--liangxiang-main-line)} }
+@keyframes liangxiang-receipt-arrive { 0%{opacity:0;transform:translateY(5px)}15%,80%{opacity:1;transform:translateY(0)}100%{opacity:0;transform:translateY(-3px)} }
+@media(prefers-reduced-motion:reduce) { [data-liangxiang-condensation-receipt] { animation:none!important; } }
+@media(prefers-reduced-motion:reduce) { [data-@Ccaption] [data-caption-amount] { animation:none!important; } }
 `.replaceAll("@C","liangxiang-personal-")
 
 export interface PersonalIncenseCaptionProps {
@@ -141,21 +140,22 @@ export interface PersonalIncenseCaptionProps {
   remainingIncense: number
   reducedMotion: boolean
   caption?: PersonalIncenseCaptionState
+  kind?: 'earned' | 'available'
 }
 
-/** One stable flank slot, without a permanent balance badge or activity caption. */
+/** Equal permanent flanks; receipt text belongs in the existing feedback row. */
 export function PersonalIncenseCaption({
-  earnedIncenseToday, remainingIncense, reducedMotion, caption = IDLE,
+  earnedIncenseToday, remainingIncense, reducedMotion, caption = IDLE, kind = 'earned',
 }: PersonalIncenseCaptionProps): ReactElement {
-  const label = caption.view === 'gain' ? '凝香到账' : caption.view === 'balance' ? '个人余香' : '今日凝香'
-  const value = caption.view === 'gain' ? caption.gain : caption.view === 'balance' ? remainingIncense : earnedIncenseToday
-  const copy = (caption.view === 'gain' ? '+' : '') + formatMainIncense(value)
+  const label = kind === 'available' ? '个人余香' : '今日凝香'
+  const value = kind === 'available' ? remainingIncense : earnedIncenseToday
+  const copy = formatMainIncense(value)
   const numberStyle: CSSProperties = {
     fontSize: copy.length >= 6 ? '11px' : copy.length >= 5 ? '13px' : '17px',
     letterSpacing: copy.length >= 6 ? '-0.2px' : 0,
   }
   return (
-    <div data-liangxiang-personal-caption="" data-view={caption.view} data-reduced-motion={reducedMotion}
+    <div data-liangxiang-personal-caption="" data-kind={kind} data-view={caption.view} data-reduced-motion={reducedMotion}
       aria-label={`${label}${value.toLocaleString('zh-CN')}炷`} aria-live="polite" aria-atomic="true">
       <style>{PERSONAL_INCENSE_CAPTION_CSS}</style>
       <div data-caption-copy="" key={caption.sequence}>

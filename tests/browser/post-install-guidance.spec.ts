@@ -103,7 +103,8 @@ for (const mode of ['online', 'local'] as const) {
     await dayEnd.hover()
     const hint = panel.locator('[data-liangxiang-day-end-hint]')
     await expect(hint).toBeVisible()
-    await expect(hint).toContainText('23:59')
+    const { dayEnd: settings } = await (await page.request.get('/liangxiang/api/state')).json()
+    await expect(hint).toContainText(settings.schedule ? `每 ${settings.schedule.intervalMinutes} 分钟，最多 ${settings.schedule.amount} 炷` : '23:59')
     await expect(hint).toContainText(/右键夯\s*\/\s*拉/)
 
     await page.reload()

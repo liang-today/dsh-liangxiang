@@ -3,7 +3,20 @@ import { VOTE_COUNT_MAX, type VoteType, type LocalIncenseLedger } from '../domai
 export const DAY_END_ACTION_HEADER = 'x-liangxiang-day-end-action'
 export const DAY_END_ACTION_VALUE = 'explicit'
 
-export interface DayEndPreferences { enabled: boolean, voteType: VoteType }
+export interface IncenseSchedule { intervalMinutes: number, amount: number }
+export const DEFAULT_INCENSE_SCHEDULE: IncenseSchedule = { intervalMinutes: 10, amount: 100 }
+export const MAX_INTERVAL_MINUTES = 60
+const LEGACY_MAX_INTERVAL_MINUTES = 1440
+export interface DayEndPreferences { enabled: boolean, voteType: VoteType, schedule?: IncenseSchedule }
+
+export function parseIncenseSchedule(raw: unknown): IncenseSchedule {
+  if (typeof raw !== 'object' || raw === null) throw new Error('无效的定时设置')
+  if (Object.keys(raw).some(key => key !== 'intervalMinutes' && key !== 'amount')) throw new Error('无效的定时设置')
+  const { intervalMinutes, amount } = raw as IncenseSchedule
+  if (!Number.isSafeInteger(intervalMinutes) || intervalMinutes < 1 || intervalMinutes > LEGACY_MAX_INTERVAL_MINUTES
+    || !Number.isSafeInteger(amount) || amount < 1 || amount > VOTE_COUNT_MAX) throw new Error('间隔或炷数超出范围')
+  return { intervalMinutes, amount }
+}
 export interface DayEndJob {
   businessDate: string
   caseId: string
@@ -13,6 +26,8 @@ export interface DayEndJob {
   done: boolean
   /** Missing on legacy receipts, which always represent the closing dump. */
   kind?: 'periodic' | 'closing'
+  /** Authority clock, only after a confirmed rate rejection for this exact request. */
+  notBefore?: number
 }
 export interface TimedIncenseLedger extends LocalIncenseLedger { businessDate: string }
 export interface DayEndState extends DayEndPreferences {
@@ -35,7 +50,7 @@ export function parseDayEndPreferences(raw: unknown): DayEndPreferences {
   const r = raw as Record<string, unknown>
   if (r.cadenceVersion !== undefined && r.cadenceVersion !== 1) throw new Error('invalid incense cadence version')
   if (typeof r.enabled !== 'boolean' || (r.voteType !== 'up' && r.voteType !== 'down')) throw new Error('invalid day-end preferences')
-  return { enabled: r.enabled, voteType: r.voteType }
+  return { enabled: r.enabled, voteType: r.voteType, ...(r.schedule === undefined ? {} : { schedule: parseIncenseSchedule(r.schedule) }) }
 }
 
 export function parseDayEndState(raw: unknown): DayEndState {
@@ -54,7 +69,8 @@ export function parseDayEndState(raw: unknown): DayEndState {
       || (j.voteType !== 'up' && j.voteType !== 'down') || typeof j.done !== 'boolean'
       || !Number.isSafeInteger(j.count) || (j.count as number) < 1 || (j.count as number) > VOTE_COUNT_MAX) throw new Error('invalid day-end job')
     if (j.kind !== undefined && j.kind !== 'periodic' && j.kind !== 'closing') throw new Error('invalid incense job kind')
-    jobs[mode] = { businessDate: j.businessDate, caseId: j.caseId, requestId: j.requestId, voteType: j.voteType, count: j.count as number, done: j.done,
+    if (j.notBefore !== undefined && (!Number.isSafeInteger(j.notBefore) || (j.notBefore as number) < 0)) throw new Error('invalid retry time')
+    jobs[mode] = { ...(j.notBefore === undefined ? {} : { notBefore: j.notBefore as number }), businessDate: j.businessDate, caseId: j.caseId, requestId: j.requestId, voteType: j.voteType, count: j.count as number, done: j.done,
       ...(j.kind === undefined ? {} : { kind: j.kind }) }
   }
   const incense: NonNullable<DayEndState['incense']> = {}
