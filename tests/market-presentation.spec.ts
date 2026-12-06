@@ -1,12 +1,28 @@
 import { describe, expect, it } from 'vitest'
 import type { MarketBatch } from '../src/shared/market-v1.ts'
-import { formatMarketIncense, marketBatchName, marketBatchStatus, marketHour, marketPoolReport } from '../src/client/market/market-presentation.ts'
+import { formatMarketIncense, marketBatchName, marketBatchStatus, marketHour, marketPoolReport, marketWinningReturn, marketBatchSelectionReport } from '../src/client/market/market-presentation.ts'
 import { fishResponse } from '../src/client/market/fish-feedback.ts'
 
 const batch: MarketBatch = { batch: 1, opens_at: 1, locks_at: 2, reference_at: 3, status: 'pending',
   reference: null, long_incense: 0, short_incense: 0, position: null, result: null }
 
 describe('shared market presentation', () => {
+  it('reports a conditional winning return for either side before a reference exists, without predicting the winner', () => {
+    const input: MarketBatch = { ...batch, batch: 2, status: 'open', long_incense: 30, short_incense: 20,
+      position: { side: 'long', amount: 10, submitted_at: 1, payout: null } }
+    const point = { case_id: 'report-case', at: 1, up_votes: 55, down_votes: 45, sequence: 1 }
+    expect(marketWinningReturn(input)).toBe(16n)
+    expect(marketBatchSelectionReport(input, point)).toBe('午盘 · 多10炷 · 梁位55.000000%\n香池50炷 · 多30 / 空20\n若获胜约返16炷（含本），约赚6炷')
+    expect(marketWinningReturn({ ...input, position: { ...input.position!, side: 'short' } })).toBe(25n)
+    expect(marketWinningReturn({ ...input, short_incense: 0 })).toBe(10n)
+    expect(marketWinningReturn({ ...input, long_incense: 9 })).toBeNull()
+    expect(marketWinningReturn({ ...input, long_incense: 0 })).toBeNull()
+    expect(marketBatchSelectionReport({ ...input, position: null }, point)).toBe(marketPoolReport(input))
+    expect(marketBatchSelectionReport({ ...input, result: 'draw' }, point)).toContain('本盘退回本金，到账以回执为准')
+    expect(marketBatchSelectionReport({ ...input, position: { ...input.position!, payout: 17 } }, point)).toContain('已返还17炷（含本金）')
+    const max = Number.MAX_SAFE_INTEGER
+    expect(marketWinningReturn({ ...input, long_incense: max, short_incense: max, position: { ...input.position!, amount: max } })).toBe(2n * BigInt(max))
+  })
   it('shortens whole business hours while preserving non-hour cutoffs and timezone', () => {
     const at = Date.UTC(2026, 10, 8, 16)
     expect(marketHour(at, 'UTC')).toBe('16点')

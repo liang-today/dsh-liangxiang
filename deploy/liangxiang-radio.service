@@ -1,0 +1,32 @@
+[Unit]
+Description=Liangxiang private radio selection and WeChat digest
+After=network-online.target liangxiang-backend.service
+Wants=network-online.target
+PartOf=liangxiang-backend.service
+
+[Service]
+Type=simple
+User=liangxiang
+Group=liangxiang
+WorkingDirectory=/opt/liangxiang
+EnvironmentFile=/etc/liangxiang.env
+EnvironmentFile=/etc/liangxiang-radio.env
+ExecStart=/usr/bin/node /opt/liangxiang/lib/radio-worker.js
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+CapabilityBoundingSet=
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictSUIDSGID=true
+UMask=0077
+ReadWritePaths=/var/lib/liangxiang/data
+
+[Install]
+WantedBy=multi-user.target

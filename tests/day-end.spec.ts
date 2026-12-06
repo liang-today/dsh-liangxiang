@@ -1,3 +1,4 @@
+import { BackendClientError } from '../src/host/backend-client.ts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { FakeAuthoritativeLiangService } from '../src/host/fake-service.ts'
 import { DayEndService } from '../src/host/day-end-service.ts'
@@ -475,4 +476,102 @@ it('does not invent an accepted count for an ambiguous legacy bulk receipt', asy
   expect(s.inner.getWireState().personal.remainingIncense).toBe(300)
   expect(s.service.getWireState().timedIncense?.todayUp).toBe(0)
   expect(s.state().jobs.local?.done).toBe(true)
+})
+
+describe('custom timed ordinary votes', () => {
+  const plan = { enabled: true, voteType: 'down' as const, schedule: { intervalMinutes: 1, amount: 40 } }
+
+  it('uses the selected amount on schedule, with no independent 23:59 closing vote', async () => {
+    const s = setup(false, 47)
+    const vote = vi.spyOn(s.inner, 'vote')
+    await s.service.setDayEndPreferences(plan)
+    await vi.advanceTimersByTimeAsync(59_999)
+    expect(vote).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    // The due time is 23:59:59, inside the end-of-day guard; no extra vote or catch-up.
+    expect(vote).not.toHaveBeenCalled()
+    expect(s.state().schedule).toEqual(plan.schedule)
+  })
+
+  it('waits a full interval and uses fresh wallet, daily and minute allowances', async () => {
+    const s = setup(false, 47)
+    vi.setSystemTime(before - 3_600_000)
+    const real = s.inner.getWireState.bind(s.inner)
+    let room = 26, budget = 1
+    vi.spyOn(s.inner, 'getWireState').mockImplementation(() => {
+      const wire = real()
+      return { ...wire, personal: { ...wire.personal, quota: { vote_remaining: room, mint_remaining: 0, vote_available_now: budget } } }
+    })
+    vi.spyOn(s.inner, 'refreshNow').mockImplementation(async () => { budget = 13 })
+    const vote = vi.spyOn(s.inner, 'vote')
+    await s.service.setDayEndPreferences(plan)
+    await vi.advanceTimersByTimeAsync(59_999)
+    expect(vote).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(vote.mock.calls[0]?.[0]).toMatchObject({ count: 13, voteType: 'down' })
+    room = 2
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(vote.mock.calls[1]?.[0].count).toBe(2)
+    room = 0
+    const refreshes = vi.mocked(s.inner.refreshNow!).mock.calls.length
+    await vi.advanceTimersByTimeAsync(8 * 60_000)
+    expect(vi.mocked(s.inner.refreshNow!).mock.calls.length).toBe(refreshes)
+    expect(vote).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps a stored long interval, and accepts a new plan at the current maximum', async () => {
+    const s = setup(false, 100)
+    await s.persistence.setDayEndState({ ...s.state(), schedule: { intervalMinutes: 1440, amount: 5 } })
+    s.service.dispose()
+    const restarted = s.wrap()
+    expect(restarted.getWireState().dayEnd?.schedule?.intervalMinutes).toBe(1440)
+    await restarted.setDayEndPreferences({ ...plan, schedule: { intervalMinutes: 1440, amount: 5 } })
+    await expect(restarted.setDayEndPreferences({ ...plan, schedule: { intervalMinutes: 61, amount: 5 } })).rejects.toThrow()
+    await restarted.setDayEndPreferences({ ...plan, schedule: { intervalMinutes: 60, amount: 5 } })
+    expect(restarted.getWireState().dayEnd?.schedule?.intervalMinutes).toBe(60)
+    restarted.dispose()
+  })
+
+  it('clamps to the actual balance, skips empty slots and restarts without backfilling', async () => {
+    const s = setup(false, 5)
+    vi.setSystemTime(before - 3_600_000)
+    const vote = vi.spyOn(s.inner, 'vote')
+    await s.service.setDayEndPreferences(plan)
+    await vi.advanceTimersByTimeAsync(180_000)
+    expect(vote.mock.calls.map(([intent]) => intent.count)).toEqual([5])
+    s.service.dispose()
+    s.inner.creditSimulatedUsage(200 * 50_000)
+    const restarted = s.wrap()
+    expect(restarted.getWireState().dayEnd?.schedule).toEqual(plan.schedule)
+    await vi.advanceTimersByTimeAsync(59_999)
+    expect(vote).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(vote.mock.calls[1]?.[0].count).toBe(40)
+  })
+
+  it('honors server retry-after on 429 and reuses the same persisted ID', async () => {
+    const s = setup(false, 100)
+    vi.setSystemTime(before - 3_600_000)
+    const vote = vi.spyOn(s.inner, 'vote').mockImplementationOnce(() => { throw new BackendClientError('busy', 429, 'vote_rate_limited', 123_000) })
+    await s.service.setDayEndPreferences(plan)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(s.state().jobs.local?.notBefore).toBe(Date.now() + 123_000)
+    s.service.dispose()
+    const restarted = s.wrap()
+    await vi.advanceTimersByTimeAsync(122_999)
+    expect(vote).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(vote.mock.calls[1]).toEqual(vote.mock.calls[0])
+    expect(restarted.getWireState().timedIncense?.todayDown).toBe(40)
+  })
+
+  it('validates whole minutes and sticks and keeps a configured plan when an older tab only toggles', async () => {
+    const s = setup(false)
+    for (const [intervalMinutes, amount] of [[0, 5], [61, 1], [1441, 1], [1.5, 1], [1, 501], [1, 0]]) {
+      await expect(s.service.setDayEndPreferences({ ...plan, schedule: { intervalMinutes: intervalMinutes!, amount: amount! } })).rejects.toThrow()
+    }
+    await s.service.setDayEndPreferences({ ...plan, enabled: false })
+    await s.service.setDayEndPreferences({ enabled: true, voteType: 'up' })
+    expect(s.service.getWireState().dayEnd).toMatchObject({ schedule: plan.schedule, enabled: true, voteType: 'up' })
+  })
 })

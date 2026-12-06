@@ -2,7 +2,7 @@
 
 推荐使用 [DSH 官方 Desktop](https://www.deepseek.com/zh/harness/) 的内置插件安装入口。
 安装后页面边缘出现“今日梁相”；单击打开今日梁案，可拖动入口调整位置。
-本文对应 **dsh-liangxiang@2.0.0**。安装后在梁相案牍核对版本。
+本文对应 **dsh-liangxiang@2.0.1**。安装后在梁相案牍核对版本。
 
 ## Desktop：应用内安装
 
@@ -36,6 +36,10 @@
 更新失败时，先查看应用报告的原版本保留／恢复结果及后续提示；不能假定失败后一定已恢复。恢复也失败、显示未安装时，再重新安装梁相。恢复规则见[DSH宿主说明](https://github.com/deepseek-ai/deepseek-harness/blob/66491b05e3f05ad35bcdd4f6cd7ed26041d9e3db/packages/boot/plugin-manager/README.zh.md#use-this-package)。
 更新或卸载梁相都不要求清除DSH数据目录；保留原身份、香火账本与梁祠记录。
 
+### 从 2.0.0 升级
+
+沿用原 DSH 数据目录和社区身份，可用香火、冻结仓位及回执继续有效。社区启用日盘后，2.0.0 的「晚盘」指向同一香池。旧界面里的午夜提示为静态文案，实际 22 点结算。新版在梁股右上角提供点映与请愿。
+
 ### 从1.2升级到2.0
 
 保留原DSH数据目录，按上面适合当前DSH版本的方式更新梁相；不要清个人Profile，也不要重置身份。
@@ -56,7 +60,7 @@
 
 新版本发布后未满 24 小时，pnpm 11 的默认等待期还可能让不带版本号的包名或 `@latest`
 安装到较旧版本。需要立即安装已确认发布的版本时，在“添加插件”输入精确版本；例如
-安装2.0时可填写 **`dsh-liangxiang@2.0.0`**，完成后核对实际版本。
+安装2.0.1时可填写 **`dsh-liangxiang@2.0.1`**，完成后核对实际版本。
 精确版本在 pnpm 默认策略下可被明确选择；若安装器提示等待期或策略确认，按应用提示处理，
 不修改全局安全配置。安装后核对已安装列表和梁相案牍中的版本；它们都应变成目标版本。
 
@@ -102,11 +106,11 @@ npx --yes @deepseek-ai/dsh plugin --profile web remove dsh-liangxiang
 ### 本地发行包
 
 从 [GitHub Releases](https://github.com/liang-today/dsh-liangxiang/releases) 下载正式包后，
-在文件所在目录执行；以下以2.0.0包为例，版本号应与实际下载文件一致。
+在文件所在目录执行；以下以2.0.1包为例，版本号应与实际下载文件一致。
 本地相对路径必须带 `./`，避免被当成 npm 包名：
 
 ```bash
-npx --yes @deepseek-ai/dsh plugin --profile web add ./dsh-liangxiang-2.0.0.tgz
+npx --yes @deepseek-ai/dsh plugin --profile web add ./dsh-liangxiang-2.0.1.tgz
 ```
 
 ## 在线连接与代理

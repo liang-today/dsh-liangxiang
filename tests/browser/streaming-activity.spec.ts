@@ -43,16 +43,16 @@ test('live activity stays non-numeric, reduced motion stays static, and final se
   })
   await page.evaluate(state => window.__liangxiangActivityFrame?.(state), confirmed)
   const exactNext = wire.personal.tokenPerIncense - confirmed.personal.effectiveTokensToday % wire.personal.tokenPerIncense
-  await expect(panel.locator('[data-liangxiang-personal="next-incense"]')).toHaveAttribute('aria-label', `下一炷 ${exactNext.toLocaleString('zh-CN')} 当量`)
-  expect(await panel.locator('[data-liangxiang-compact="next-incense"]').getAttribute('title')).toBeNull()
-  const figures = panel.locator('[data-liangxiang-compact]')
+  await expect(panel).toContainText(`距下一炷还差 ${exactNext.toLocaleString('zh-CN')} 当量`)
+  await expect(panel.locator('[data-liangxiang-personal="next-incense"]')).toHaveCount(0)
+  const figures = panel.locator('[data-caption-amount]')
   const before = await figures.allTextContents()
   const remaining = await panel.locator('[data-liangxiang-ring]').getAttribute('data-remaining')
   const position = await panel.locator('[data-liangxiang-liang-position-value]').textContent()
   const active = { ...confirmed, revision: confirmed.revision + 1, streamingActive: true }
   await page.evaluate(state => window.__liangxiangActivityFrame?.(state), active)
   await expect(panel.locator('[data-liangxiang-stream-status]')).toHaveCount(0)
-  await expect(panel.locator('[data-caption-label]')).toHaveText('今日凝香')
+  await expect(panel.locator('[data-caption-label]')).toHaveText(['个人余香','今日凝香'])
   const activity = panel.locator('[data-liangxiang-stream-activity]')
   const plantBubbles = panel.locator('[data-liangxiang-stream-bubble]')
   await expect(activity).toHaveCount(1)
@@ -82,14 +82,19 @@ test('live activity stays non-numeric, reduced motion stays static, and final se
   await page.evaluate(state => window.__liangxiangActivityFrame?.(state), {
     ...active, revision: active.revision + 1, streamingActive: false,
     personal: { ...wire.personal, effectiveTokensToday: confirmed.personal.effectiveTokensToday + 2 * wire.personal.tokenPerIncense,
-      remainingIncense: wire.personal.remainingIncense + 2 },
+      earnedIncenseToday: (wire.personal.earnedIncenseToday ?? (wire.personal.remainingIncense + wire.personal.usedIncenseToday)) + 2,
+      confirmedEffectiveTokensToday: (wire.personal.confirmedEffectiveTokensToday ?? wire.personal.effectiveTokensToday) + 2 * wire.personal.tokenPerIncense,
+      remainingIncense: wire.personal.remainingIncense + 2,
+      ...(wire.personal.wallet ? {wallet: {...wire.personal.wallet, available_incense: wire.personal.remainingIncense + 2,
+          total_incense: wire.personal.wallet.total_incense + 2, version: wire.personal.wallet.version + 1}} : {}) },
   })
   await expect(panel.locator('[data-liangxiang-stream-activity]')).toHaveCount(0)
   await expect(panel.locator('[data-liangxiang-stream-ripple]')).toHaveCount(0)
   await expect(panel.locator('[data-liangxiang-stream-status]')).toHaveCount(0)
   await expect(panel.locator('[data-liangxiang-ring]')).toHaveAttribute('data-remaining', String(wire.personal.remainingIncense + 2))
-  await expect(panel.locator('[data-caption-label]')).toHaveText('凝香到账')
-  await expect(panel.locator('[data-caption-amount]')).toHaveText('+2')
+  await expect(panel.locator('[data-caption-label]')).toHaveText(['个人余香','今日凝香'])
+  await expect(panel.locator('[data-liangxiang-personal-caption][data-kind=earned]')).toHaveAttribute('data-view','gain')
+  await expect(panel.locator('[data-liangxiang-vote-feedback]')).toContainText('凝香 +2炷')
 })
 
 test('plant bubbles fit actual shallow water, follow its surface and do not restart a whale visit', async ({ page }) => {
@@ -166,7 +171,7 @@ test('a confirmed vote frame reveals personal balance without a transaction or a
   const wire = await (await page.request.get('/liangxiang/api/state')).json() as LiangxiangWireState
   const panel = await openPanel(page), mutations: string[] = []
   page.on('request', request => { if (request.method() !== 'GET') mutations.push(request.url()) })
-  await expect(panel.locator('[data-caption-label]')).toHaveText('今日凝香')
+  await expect(panel.locator('[data-caption-label]')).toHaveText(['个人余香','今日凝香'])
   const remaining = wire.personal.remainingIncense - 1
   await page.evaluate(state => window.__liangxiangActivityFrame?.(state), {
     ...wire, revision: wire.revision + 10_000,
@@ -174,9 +179,9 @@ test('a confirmed vote frame reveals personal balance without a transaction or a
       ...(wire.personal.wallet ? { wallet: { ...wire.personal.wallet, available_incense: remaining,
         total_incense: wire.personal.wallet.total_incense - 1, version: wire.personal.wallet.version + 1 } } : {}) },
   })
-  await expect(panel.locator('[data-caption-label]')).toHaveText('个人余香')
-  await expect(panel.locator('[data-caption-amount]')).toHaveText(String(remaining))
+  await expect(panel.locator('[data-liangxiang-vote-feedback]')).toContainText('个人余香')
+  await expect(panel.locator('[data-liangxiang-personal="available"] [data-caption-amount]')).toHaveText(String(remaining))
   await expect(panel.locator('[data-liangxiang-ring]')).toHaveAttribute('data-remaining', String(remaining))
-  await expect(panel.locator('[data-caption-label]')).toHaveText('今日凝香', { timeout: 4_000 })
+  await expect(panel.locator('[data-liangxiang-vote-feedback]')).not.toContainText('个人余香', { timeout: 4_000 })
   expect(mutations).toEqual([])
 })

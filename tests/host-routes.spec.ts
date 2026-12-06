@@ -20,10 +20,11 @@ const CONFIG: LiangServiceConfig = {
 
 let closeHarness: (() => Promise<void>) | null = null
 
-async function start(options: { rateLimitedVote?: boolean, modeChanging?: boolean, ready?: boolean, dayEnd?: (preferences: DayEndPreferences) => Promise<void> } = {}): Promise<{ baseUrl: string, selected: () => HostAuthorityPreference[] }> {
+async function start(options: { rateLimitedVote?: boolean, modeChanging?: boolean, ready?: boolean, theater?: LiangHostService['theater'], dayEnd?: (preferences: DayEndPreferences) => Promise<void> } = {}): Promise<{ baseUrl: string, selected: () => HostAuthorityPreference[] }> {
   const service = new FakeAuthoritativeLiangService(CONFIG, { now: () => Date.UTC(2026, 7, 18, 4) }, () => undefined)
   if (options.ready !== false) service.markReadyMemoryOnly('route-test')
   const routedService = service as LiangHostService
+  if (options.theater) routedService.theater=options.theater
   if (options.rateLimitedVote === true) {
     routedService.vote = async () => {
       throw new BackendClientError('backend vote limited', 429, 'vote_rate_limited')
@@ -51,6 +52,15 @@ async function start(options: { rateLimitedVote?: boolean, modeChanging?: boolea
 afterEach(async () => {
   await closeHarness?.()
   closeHarness = null
+})
+
+it('does not forward messages from failing studio services to the player',async()=>{
+  const h=await start({theater:async()=>{throw new BackendClientError('fixture-private-service-detail',502)}})
+  const res=await fetch(h.baseUrl+'/liangxiang/api/theater')
+  expect(res.status).toBe(502)
+  const data=await res.json()
+  expect(data.error).toBe('暂时无法处理，请稍后再试。')
+  expect(data.error_detail.message).toBe(data.error)
 })
 
 describe('Host authority-mode action boundary', () => {

@@ -108,7 +108,7 @@ export function runOperatorCli(
   }
   const store = openBackendStore(config.databasePath)
   try {
-    const service = new LiangxiangBackendService({ store, config })
+    const service = new LiangxiangBackendService({ store, config, communityMarkets: true })
     if (topic === 'status') {
       const snapshot = service.snapshotResponse()
       const queue = service.listQueue()

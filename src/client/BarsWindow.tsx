@@ -242,15 +242,16 @@ export function BarsChart({ variant, range, onRange, height = variant === 'full'
         const response = await fetch(`/liangxiang/api/bars?${queryKey}`, { signal: controller.signal })
         if (!response.ok) {
           // Never show a raw wire error to a player: it reads as a crash.
-          throw new Error(response.status >= 500 ? '走势数据暂时读不到，稍后自会重试。' : '这个时间段暂时没有可用的走势。')
+          if (live && !controller.signal.aborted) setFailed(response.status >= 500 ? '走势数据暂时读不到，稍后自会重试。' : '这个时间段暂时没有可用的走势。')
+          return
         }
         const body = await response.json() as BarsPayload
         if (!live) return
         setPayload(body)
         setMeta(body.meta)
         setFailed(null)
-      } catch (cause) {
-        if (live && !controller.signal.aborted) setFailed(cause instanceof Error ? cause.message : '走势暂不可用')
+      } catch {
+        if (live && !controller.signal.aborted) setFailed('走势数据暂时读不到，稍后自会重试。')
       }
     }
     // One debounce per window change; the clock above schedules the refresh,

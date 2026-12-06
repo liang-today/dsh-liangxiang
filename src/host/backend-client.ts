@@ -1,3 +1,7 @@
+import type { StudioIntent, TheaterWallet } from '../shared/theater.ts'
+import { parseTheaterWallet, THEATER_CATALOG_HEADER, THEATER_PRICING_HEADER } from '../shared/theater.ts'
+import { MARKET_SCHEDULE_HEADER } from '../shared/market-v1.ts'
+import { MARKET_SINGLE_RULE_VERSION } from '../domain/market.ts'
 /**
  * HTTP client for the Liangxiang backend `/v1` API.
  *
@@ -60,7 +64,7 @@ export class BackendClientError extends Error {
   readonly status: number | null
   readonly code: string | null
 
-  constructor(message: string, status: number | null = null, code: string | null = null) {
+  constructor(message: string, status: number | null = null, code: string | null = null, readonly retryAfterMs = 0) {
     super(message)
     this.name = 'BackendClientError'
     this.status = status
@@ -102,6 +106,7 @@ export interface BackendClient {
   history: (afterVersion?: number) => Promise<ParsedHistoryArchive>
   vote: (installationId: string, intent: V1VoteRequest) => Promise<V1VoteResponse>
   market?: (installationId: string) => Promise<MarketState>
+  theater?: (installationId: string, order?: StudioIntent, practice?: string) => Promise<TheaterWallet>
   marketPosition?: (installationId: string, intent: MarketPositionRequest) => Promise<MarketPositionResponse>
   marketCandles?: (installationId: string, query?: MarketCandlesQuery) => Promise<MarketCandlesResponse>
   marketHistory?: (installationId: string, query?: MarketHistoryQuery) => Promise<MarketHistoryResponse>
@@ -132,7 +137,11 @@ export function createBackendClient(options: BackendClientOptions): BackendClien
 
   const signedHeaders = (method: string, path: string, installationId?: string, rawBody = ''): Record<string, string> => {
     const headers: Record<string, string> = { [LIANGZI_POLICY_HEADER]: LIANGZI_POLICY_VERSION,
-      [WALLET_CAPABILITY_HEADER]: WALLET_CAPABILITY_VERSION }
+      [WALLET_CAPABILITY_HEADER]: WALLET_CAPABILITY_VERSION, [MARKET_SCHEDULE_HEADER]: MARKET_SINGLE_RULE_VERSION }
+    if (path.split('?')[0] === '/theater' || path.startsWith('/theater/')) {
+      headers[THEATER_CATALOG_HEADER] = '1'
+      headers[THEATER_PRICING_HEADER] = '1'
+    }
     if (installationId !== undefined) headers[INSTALLATION_HEADER] = installationId
     const identity = options.signer?.() ?? null
     if (identity !== null && installationId !== undefined) {
@@ -167,10 +176,12 @@ export function createBackendClient(options: BackendClientOptions): BackendClien
       const payload = await response.json().catch(() => undefined)
       if (!accepted) {
         const code = extractErrorCode(payload)
+        const seconds = Number(response.headers?.get('retry-after'))
         throw new BackendClientError(
           `backend ${init.method} ${path} failed with HTTP ${response.status}${code === null ? '' : ` (${code})`}`,
           response.status,
           code,
+          Number.isSafeInteger(seconds) && seconds > 0 ? Math.min(seconds, 86_400) * 1_000 : 0,
         )
       }
       return payload
@@ -276,6 +287,10 @@ export function createBackendClient(options: BackendClientOptions): BackendClien
         const published = parseV1SnapshotResponse(await read('/snapshot'))
         return completeV1VoteResponse(envelope, published.global_snapshot)
       }
+    },
+    async theater(installationId, order, practice) {
+      const query = practice ? '?practice='+encodeURIComponent(practice) : ''
+      return parseTheaterWallet(order ? await request(('action' in order ? '/theater/radio' : '/theater/order')+query, { method: 'POST', installationId, body: order }) : await read('/theater'+query, installationId))
     },
     async market(installationId) {
       return parseMarketState(await read('/market', installationId))

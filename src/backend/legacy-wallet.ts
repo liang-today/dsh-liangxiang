@@ -16,15 +16,19 @@ export class LegacyWalletUpgradeRequiredError extends Error {
 
 /** Old binaries can only represent today's actual claim and actual spending. */
 export function legacyDailyPersonal(personal: V1PersonalState): V1PersonalState {
-  const earned = Math.floor(personal.claimed_effective_tokens / personal.token_per_incense)
+  const earned = personal.earned_incense
+  // Legacy daily clients require their represented Token balance to equal minted incense.
+  // The full observed watermark remains durable on the server for deduplication.
+  const claimed = earned * personal.token_per_incense + personal.token_remainder
   const remaining = earned - personal.used_incense
   const available = personal.wallet?.available_incense ?? personal.remaining_incense
   // A mixed/downgraded installation cannot honestly fit the old equations.
   // Do not invent Tokens, hide accepted votes, or expose frozen funds as cash.
   if (remaining < 0 || available < remaining) throw new LegacyWalletUpgradeRequiredError()
-  const remainder = personal.claimed_effective_tokens % personal.token_per_incense
+  const remainder = personal.token_remainder
   const { wallet: _wallet, ...daily } = personal
-  return { ...daily, earned_incense: earned, remaining_incense: remaining,
+  return { ...daily, claimed_effective_tokens: claimed, starter_tokens: Math.min(personal.starter_tokens ?? 0, claimed),
+    earned_incense: earned, remaining_incense: remaining,
     token_remainder: remainder, tokens_to_next_incense: personal.token_per_incense - remainder }
 }
 

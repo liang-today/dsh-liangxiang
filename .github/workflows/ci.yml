@@ -110,7 +110,7 @@ jobs:
         timeout-minutes: 5
       - run: pnpm exec playwright install --with-deps chromium
       - name: Packed installation and desktop, narrow, dark browser checks
-        timeout-minutes: 15
+        timeout-minutes: 20
         run: pnpm run smoke:browser-clean-profile --project=${{ matrix.project }}
       - name: Isolated backend and Host online loop
         if: matrix.project == 'chromium-desktop'

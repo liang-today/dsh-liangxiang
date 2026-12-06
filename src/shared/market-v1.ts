@@ -1,6 +1,34 @@
 /** Community game contract. The Linux ledger is authoritative; usage remains soft trust. */
-import { isMarketRuleVersion, type MarketRuleVersion } from '../domain/market.ts'
+import { MARKET_CAPPED_RULE_VERSION, MARKET_MAX_PROFIT_MULTIPLE, isDailyMarket, MARKET_RULE_VERSION, MARKET_SINGLE_RULE_VERSION, isMarketRuleVersion, type MarketRuleVersion } from '../domain/market.ts'
 export { MARKET_RULE_VERSION, MARKET_LEGACY_RULE_VERSION, MARKET_PREVIOUS_RULE_VERSION, MARKET_BATCH_HOURS, type MarketRuleVersion } from '../domain/market.ts'
+export const MARKET_SCHEDULE_HEADER = 'x-liangxiang-market-schedule'
+/** The shipped 2.0.0 has three fixed labels. Only its evening tab represents the daily pool. */
+export const LEGACY_DAILY_BATCH = 3
+export function marketForClient(state: MarketState, supportsSingle: boolean): MarketState {
+  const market = state.market
+  if (!market || !isDailyMarket(market.rule_version)) return state
+  // Alpha clients know the one-pool schedule. Keep its wire ID and send the payout policy additively.
+  if (supportsSingle) return market.rule_version === MARKET_CAPPED_RULE_VERSION
+    ? { ...state, market:{...market, rule_version:MARKET_SINGLE_RULE_VERSION} } : state
+  const daily = market.batches[0]!
+  // These two inactive slots have no underlying pool. Keep their labels apart on the legacy chart.
+  const inactive = (batch: 1 | 2, end: number): MarketBatch => ({
+    batch, opens_at: end - 2, locks_at: end - 1, reference_at: end, status: 'void',
+    long_incense: 0, short_incense: 0, position: null, result: 'void', reference: null,
+  })
+  // The old parser requires lock < reference, even for a simultaneous fixing.
+  // Its clock renders whole minutes. The recorded fixing and actual deadline stay exact.
+  return { ...state, market: { ...market, rule_version: MARKET_RULE_VERSION, batches: [
+    inactive(1, daily.opens_at), inactive(2, daily.opens_at + (daily.locks_at - daily.opens_at) / 2),
+    { ...daily, batch: LEGACY_DAILY_BATCH, reference_at: daily.reference_at + 1 },
+  ] } }
+}
+
+export function marketHistoryForClient(page: MarketHistoryResponse, supportsSingle: boolean): MarketHistoryResponse {
+  if (supportsSingle) return page
+  return { ...page, receipts: page.receipts.map(receipt => !isDailyMarket(receipt.rule_version)
+    ? receipt : { ...receipt, batches: receipt.batches.map(batch => ({ ...batch, batch: LEGACY_DAILY_BATCH })) }) }
+}
 export const MARKET_SCHEMA_VERSION = 1 as const
 export const MARKET_CANDLE_INTERVAL_MS = 60_000
 export const MARKET_LEGACY_CANDLE_INTERVAL_MS = 300_000
@@ -44,6 +72,8 @@ export interface MarketPosition {
 }
 
 export interface MarketBatch {
+  lock_refund?: number
+  profit_cap?: number
   batch: MarketBatchId
   opens_at: number
   locks_at: number
@@ -57,6 +87,8 @@ export interface MarketBatch {
 }
 
 export interface DailyMarket {
+  /** Monotonic public ledger revision for this market. Older servers omit it. */
+  revision?: number
   id: string
   case_id: string
   business_date: string
@@ -117,6 +149,7 @@ export interface MarketCandlesResponse {
 }
 
 export interface MarketReceiptBatch {
+  lock_refund?: number
   batch: MarketBatchId
   side: MarketSide
   amount: number
@@ -222,7 +255,7 @@ function parseBatch(value: unknown): MarketBatch {
   return { batch: batchId(v.batch), opens_at: integer(v.opens_at, 'batch open'), locks_at: integer(v.locks_at, 'batch lock'),
     reference_at: integer(v.reference_at, 'batch reference time'),
     status: choice(v.status, ['pending', 'open', 'locked', 'live', 'settled', 'void'], 'batch status'),
-    reference: nullablePoint(v.reference), long_incense: integer(v.long_incense, 'long pool'),
+    reference: nullablePoint(v.reference), ...(v.lock_refund === undefined ? {} : {lock_refund:integer(v.lock_refund,'lock refund')}), ...(v.profit_cap === MARKET_MAX_PROFIT_MULTIPLE ? {profit_cap:MARKET_MAX_PROFIT_MULTIPLE} : {}), long_incense: integer(v.long_incense, 'long pool'),
     short_incense: integer(v.short_incense, 'short pool'), position: position(v.position),
     result: v.result === null ? null : choice<MarketResult>(v.result, ['long', 'short', 'draw', 'void'], 'batch result') }
 }
@@ -233,14 +266,14 @@ export function parseMarketState(value: unknown): MarketState {
   let market: DailyMarket | null = null
   if (v.market !== null) {
     const m = object(v.market, 'daily market')
-    if (!isMarketRuleVersion(m.rule_version) || !Array.isArray(m.batches) || m.batches.length !== 3) throw new Error('invalid market policy')
+    if (!isMarketRuleVersion(m.rule_version) || !Array.isArray(m.batches) || m.batches.length !== (isDailyMarket(m.rule_version) ? 1 : 3)) throw new Error('invalid market policy')
     const batches = m.batches.map(parseBatch)
-    if (new Set(batches.map(b => b.batch)).size !== 3) throw new Error('duplicate market batch')
-    market = { id: text(m.id, 'market id'), case_id: text(m.case_id, 'market case'), business_date: text(m.business_date, 'business date'),
+    if (new Set(batches.map(b => b.batch)).size !== batches.length || (isDailyMarket(m.rule_version) && batches[0]?.batch !== 1)) throw new Error('duplicate market batch')
+    market = { ...(m.revision === undefined ? {} : {revision: integer(m.revision, 'market revision')}), id: text(m.id, 'market id'), case_id: text(m.case_id, 'market case'), business_date: text(m.business_date, 'business date'),
       timezone: text(m.timezone, 'business timezone'), rule_version: m.rule_version,
       opens_at: integer(m.opens_at, 'market open'), closes_at: integer(m.closes_at, 'market close'),
       status: choice(m.status, ['open', 'closed', 'cancelled'], 'market status'), batches, close_point: nullablePoint(m.close_point) }
-    if (market.closes_at <= market.opens_at || batches.some(b => b.opens_at >= b.locks_at || b.locks_at >= b.reference_at
+    if (market.closes_at <= market.opens_at || batches.some(b => b.opens_at >= b.locks_at || (isDailyMarket(m.rule_version) ? b.locks_at !== b.reference_at : b.locks_at >= b.reference_at)
       || b.reference_at >= market!.closes_at || (b.reference !== null && b.reference.case_id !== market!.case_id))
       || (market.close_point !== null && market.close_point.case_id !== market.case_id)) throw new Error('inconsistent market timeline')
   }
@@ -249,6 +282,27 @@ export function parseMarketState(value: unknown): MarketState {
     ...(v.current_candle === undefined ? {} : { current_candle: parseMarketCandle(v.current_candle) }),
     ...(v.current_candle === undefined && v.candle_interval_ms === undefined ? {} : {
       candle_interval_ms: parseMarketCandleInterval(v.candle_interval_ms ?? MARKET_LEGACY_CANDLE_INTERVAL_MS) }) }
+}
+
+/** Order public pool changes independently from the participant's position and display clock. */
+export function reconcileMarketFrame(previous: MarketState, incoming: MarketState, previousWalletVersion = previous.wallet.version): {market:DailyMarket | null; keepPrivate:boolean} {
+  const oldMarket = previous.market, newMarket = incoming.market
+  const keepPrivate = incoming.wallet.version < previousWalletVersion ||
+    (incoming.wallet.version === previousWalletVersion && incoming.server_time < previous.server_time)
+  if (!oldMarket || !newMarket || oldMarket.id !== newMarket.id) {
+    return {market:keepPrivate ? oldMarket : newMarket, keepPrivate}
+  }
+  const nextRevision = newMarket.revision, lastRevision = oldMarket.revision
+  const keepPublic = nextRevision !== undefined && lastRevision !== undefined && nextRevision !== lastRevision
+    ? nextRevision < lastRevision : keepPrivate && incoming.server_time < previous.server_time
+  if (keepPublic === keepPrivate) return {market:keepPublic ? oldMarket : newMarket, keepPrivate}
+  const publicMarket = keepPublic ? oldMarket : newMarket
+  const privateMarket = keepPrivate ? oldMarket : newMarket
+  const batches = publicMarket.batches.map(({lock_refund: _refund, ...batch}) => {
+    const own = privateMarket.batches.find(row => row.batch === batch.batch)
+    return {...batch, position:own?.position ?? null, ...(own?.lock_refund === undefined ? {} : {lock_refund:own.lock_refund})}
+  })
+  return {market:{...publicMarket,batches}, keepPrivate}
 }
 
 export function parseMarketPositionRequest(value: unknown): MarketPositionRequest {
@@ -308,7 +362,8 @@ export function parseMarketHistoryResponse(value: unknown): MarketHistoryRespons
     if (!Array.isArray(r.batches) || r.batches.length > 3) throw new Error('invalid receipt batches')
     const batches: MarketReceiptBatch[] = r.batches.map(rawBatch => {
       const b = object(rawBatch, 'receipt batch')
-      return { batch: batchId(b.batch), side: choice(b.side, ['long', 'short'], 'receipt side'), amount: integer(b.amount, 'receipt amount', 1),
+      return { ...(b.lock_refund === undefined ? {} : { lock_refund: integer(b.lock_refund, 'lock refund') }),
+        batch: batchId(b.batch), side: choice(b.side, ['long', 'short'], 'receipt side'), amount: integer(b.amount, 'receipt amount', 1),
         payout: integer(b.payout, 'receipt payout'), result: choice(b.result, ['long', 'short', 'draw', 'void'], 'receipt result'), reference: nullablePoint(b.reference) }
     })
     const receipt: MarketReceipt = { id: text(r.id, 'receipt id'), market_id: text(r.market_id, 'receipt market'),

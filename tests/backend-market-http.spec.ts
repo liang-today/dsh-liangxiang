@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ServerResponse } from 'node:http'
-import { createBackendHttpApi } from '../src/backend/http.ts'
+import { TheaterBoxOffice } from '../src/backend/theater.ts'
+import { RehearsalTheater } from '../src/backend/rehearsal-theater.ts'
+import { LEGACY_PROGRAMS, type TheaterWallet } from '../src/shared/theater.ts'
+import { createBackendHttpApi, type BackendHttpOptions } from '../src/backend/http.ts'
 import { generateCommunityKeypair, signRequest, type CommunityKeypair } from '../src/host/community-keys.ts'
 import { DEVICE_HEADER, INSTALLATION_HEADER, PUBLIC_KEY_HEADER, SIGNATURE_HEADER, TIMESTAMP_HEADER, WALLET_CAPABILITY_HEADER, WALLET_CAPABILITY_VERSION } from '../src/shared/backend-v1.ts'
 import { parseMarketState, parseMarketStreamEvent, type MarketStreamEvent } from '../src/shared/market-v1.ts'
@@ -9,9 +12,10 @@ import { createBackendFixture } from './helpers/backend.ts'
 const cleanups: Array<() => Promise<void>> = []
 afterEach(async () => { for (const close of cleanups.splice(0).reverse()) await close(); vi.useRealTimers(); vi.restoreAllMocks() })
 const START = Date.UTC(2026, 7, 16, 1)
-async function setup(signed = false) {
-  const fixture = createBackendFixture({}, START)
-  const api = createBackendHttpApi({ service: fixture.service, store: fixture.store,
+async function setup(signed = false, singlePool = false, theater?: RehearsalTheater | 'community', theaterPractices?: BackendHttpOptions['theaterPractices']) {
+  const fixture = createBackendFixture({}, START, singlePool)
+  const boxOffice = theater === 'community' ? new TheaterBoxOffice(fixture.store.database, { ledger:fixture.service.studioFunds() }) : theater
+  const api = createBackendHttpApi({ service: fixture.service, store: fixture.store, ...(boxOffice ? {theater:boxOffice} : {}), ...(theaterPractices && {theaterPractices}),
     voteRateLimitPerMinute: 0, allowUnsigned: !signed, log: () => undefined })
   await new Promise<void>(resolve => api.server.listen(0, '127.0.0.1', resolve))
   const address = api.server.address()
@@ -39,9 +43,9 @@ function headers(id: string | CommunityKeypair, method = 'GET', path = '/v1/mark
     [SIGNATURE_HEADER]: signRequest({ privateKeyPem: id.privateKeyPem, method, path,
       timestamp, body, installationId: id.installationId }), 'content-type': 'application/json' }
 }
-async function firstEvent(base: string, identity: string | CommunityKeypair): Promise<{ event: MarketStreamEvent, cancel: () => void }> {
+async function firstEvent(base: string, identity: string | CommunityKeypair, capabilities: Record<string, string> = {}): Promise<{ event: MarketStreamEvent, cancel: () => void }> {
   const controller = new AbortController()
-  const response = await fetch(`${base}/v1/events`, { headers: headers(identity, 'GET', '/v1/events'), signal: controller.signal })
+  const response = await fetch(`${base}/v1/events`, { headers: { ...headers(identity, 'GET', '/v1/events'), ...capabilities }, signal: controller.signal })
   expect(response.status).toBe(200)
   expect(response.headers.get('content-type')).toContain('text/event-stream')
   const reader = response.body!.getReader()
@@ -59,6 +63,128 @@ async function firstEvent(base: string, identity: string | CommunityKeypair): Pr
 }
 
 describe('market HTTP authority and cloud stream', () => {
+  it('authenticates paid studio routes, requires current quotes, and debits the same market wallet', async () => {
+    const practice=new RehearsalTheater(':memory:',100_000)
+    cleanups.push(async()=>{practice.close()})
+    const h=await setup(true,true,'community',[{id:'whale',label:'试演钱包',desk:practice}]), actor=h.enroll('community-media')
+    const path='/v1/theater', post=path+'/order'
+    const priced={'x-liangxiang-theater-catalog':'1','x-liangxiang-theater-pricing':'1'}
+    expect((await fetch(h.base+path)).status).toBe(401)
+    expect((await fetch(h.base+path,{headers:headers(actor,'GET',path)})).status).toBe(412)
+    const forged=path+'?practice=whale'
+    expect((await fetch(h.base+forged,{headers:{...headers(actor,'GET',forged),...priced}})).status).toBe(400)
+    h.store.database.prepare('UPDATE incense_wallet SET available=? WHERE installation_id=?').run(100_001,actor.installationId)
+    const state = await (await fetch(h.base+path,{headers:{...headers(actor,'GET',path),...priced}})).json() as TheaterWallet
+    expect(state.funding).toBe('community')
+    expect(state.practices).toBeUndefined()
+    const film=state.catalog!.programs[0]!
+    const body=JSON.stringify({program:film.id,version:film.sha256,price:20_000,request_id:'community-http-sale'})
+    const buy=()=>fetch(h.base+post,{method:'POST',headers:{...headers(actor,'POST',post,body),...priced},body})
+    const results=await Promise.all([buy(),buy()])
+    for (const res of results) {expect(res.status).toBe(200);expect((await res.json()).balance).toBe(80_001)}
+    expect(h.service.marketState(actor.installationId).wallet.available_incense).toBe(80_001)
+  })
+
+  it('keeps storage diagnostics and invalid submission bodies out of public studio errors', async () => {
+    const theater=new RehearsalTheater(':memory:')
+    try {
+      const h=await setup(false,true,theater)
+      vi.spyOn(theater,'state').mockImplementationOnce(()=>{throw Error('fixture-internal-storage-detail')})
+      const state=await fetch(h.base+'/v1/theater',{headers:headers('studio-test-author')})
+      expect(state.status).toBe(503)
+      expect((await state.json()).error).toEqual({code:'internal_error',message:'暂时无法处理，请稍后再试。'})
+      const res=await fetch(h.base+'/v1/theater/radio',{method:'POST',headers:headers('studio-test-author'),body:'{"message": fixture-draft-text}'})
+      expect(res.status).toBe(400)
+      expect((await res.json()).error.message).toBe('请重新确认请求。')
+    } finally {theater.close()}
+  })
+
+  it('signs the selected trial wallet, rejects unknown fixtures and keeps the original purse separate',async()=>{
+    const original=new RehearsalTheater(':memory:',100_000_000), practice=new RehearsalTheater(':memory:',100_001)
+    try {
+      const h=await setup(true,true,original,[{id:'above',label:'临界',desk:practice}])
+      const actor=h.enroll('practice-subwallet'), path='/v1/theater?practice=above'
+      const cap={'x-liangxiang-theater-catalog':'1','x-liangxiang-theater-pricing':'1'}
+      const get=(target:string,signed=target)=>fetch(h.base+target,{headers:{...headers(actor,'GET',signed),...cap}})
+      expect(await (await get(path)).json()).toMatchObject({balance:100_001,prices:{film:20_000,radio:50_001}})
+      expect((await get(path,'/v1/theater')).status).toBe(401)
+      expect((await get('/v1/theater?practice=absent')).status).toBe(400)
+      expect((await get(path+'&practice=above')).status).toBe(400)
+      expect(await (await get('/v1/theater')).json()).toMatchObject({balance:100_000_000,tickets:[]})
+    } finally {original.close();practice.close()}
+  })
+  it('keeps large trial purchases private and exact under simultaneous signed retries', async () => {
+    const theater = new RehearsalTheater(':memory:')
+    try {
+      const h = await setup(true, true, theater)
+      const actors = [h.enroll('theater-high-a',100),h.enroll('theater-high-b',100)]
+      const balances = actors.map(a => h.service.marketState(a.installationId).wallet)
+      const path = '/v1/theater/order'
+      for (const [wave,program] of LEGACY_PROGRAMS.entries()) {
+        const responses = await Promise.all(Array.from({length:32},(_,index) => {
+          const actor = actors[Math.floor(index/2)%2]!
+          const body = JSON.stringify({program:program.id,version:program.sha256,price:wave===0 ? 10_000_000 : 9_000_000,
+            request_id:'order-' + program.id + '-' + Math.floor(index/8)%2})
+          return fetch(h.base + path,{method:'POST',headers:headers(actor,'POST',path,body),body})
+        }))
+        expect(responses.every(res => res.status === 200)).toBe(true)
+      }
+      const tickets = new Set<string>()
+      for (const [i,actor] of actors.entries()) {
+        const res = await fetch(h.base+'/v1/theater',{headers:headers(actor,'GET','/v1/theater')})
+        const wallet = await res.json() as TheaterWallet
+        expect(wallet.balance).toBe(81_000_000)
+        expect(wallet.tickets).toHaveLength(2)
+        for (const t of wallet.tickets) tickets.add(t.id)
+        expect(h.service.marketState(actor.installationId).wallet).toEqual(balances[i])
+      }
+      expect(tickets.size).toBe(4)
+      const ordinary = await setup(true)
+      expect((await fetch(ordinary.base+'/v1/theater')).status).toBe(404)
+    } finally {theater.close()}
+  })
+
+  it('negotiates the daily pool separately for simultaneous signed modern and legacy event subscribers', async () => {
+    const h = await setup(true, true)
+    const user = h.enroll('pool-protocol-owner', 100)
+    const oldStream = await firstEvent(h.base, user)
+    try {
+      const modern = await firstEvent(h.base, user, {'x-liangxiang-market-schedule':'liangxiang-market-single-v1'})
+      try {
+        expect(oldStream.event.market_state?.market?.batches.map(b => b.status)).toEqual(['void','void','open'])
+        expect(oldStream.event.market_state?.market?.id).toEqual(modern.event.market_state?.market?.id)
+        expect(modern.event.market_state?.market?.batches).toHaveLength(1)
+        expect(oldStream.event.market_state?.wallet).toEqual(modern.event.market_state?.wallet)
+      } finally { modern.cancel() }
+    } finally { oldStream.cancel() }
+  })
+  it('shares the revised daily pool with a signed 2.0.0 evening wallet at the same business instant', async () => {
+    const h = await setup(true, true)
+    const modern = h.enroll('new-pool-observer', 6000), legacy = h.enroll('old-pool-trader', 6000)
+    const schedule = {'x-liangxiang-market-schedule':'liangxiang-market-single-v1'}
+    const read = async (who:CommunityKeypair, native:boolean) => parseMarketState(await (await fetch(h.base+'/v1/market',
+      {headers:{...headers(who),...(native ? schedule : {})}})).json())
+    const before = await read(modern,true)
+    async function order(who:CommunityKeypair, native:boolean, amount:number) {
+      const path='/v1/market/position'
+      const body=JSON.stringify({market_id:before.market!.id,batch:native ? 1 : 3,side:native ? 'long':'short',
+        amount,request_id:'paired-'+(native ? 'new':'old')+'-'+amount})
+      const reply=await fetch(h.base+path,{method:'POST',headers:{...headers(who,'POST',path,body),...(native ? schedule : {})},body})
+      expect((await reply.json()).accepted).toBe(true)
+    }
+    await order(modern,true,1000)
+    await order(legacy,false,500)
+    const first=await read(modern,true)
+    await order(legacy,false,5000)
+    const current=await read(modern,true), compatible=await read(legacy,false)
+    expect(current.wallet).toEqual(first.wallet)
+    expect(current.server_time).toBe(first.server_time)
+    expect(current.market!.revision!).toBeGreaterThan(first.market!.revision!)
+    expect(compatible.market!.revision).toBe(current.market!.revision)
+    expect(current.market!.batches[0]).toMatchObject({long_incense:1000,short_incense:5000,position:{side:'long',amount:1000}})
+    expect(compatible.market!.batches[2]).toMatchObject({long_incense:1000,short_incense:5000,position:{side:'short',amount:5000}})
+  })
+
   it('refreshes a same-case initial frame after a business-clock cutoff within one wall second', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     const h = await setup()

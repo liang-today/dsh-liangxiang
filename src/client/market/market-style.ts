@@ -37,7 +37,7 @@ export const MARKET_DIALOG_CSS = marketCss(`
 [data-~dialog] button:disabled{opacity:.42;cursor:default}
 [data-~dialog] button:hover:not(:disabled){background:color-mix(in srgb,var(--~blue) 8%,var(--~paper))}
 [data-~dialog] :is(button,input,summary,svg):focus-visible{outline:2px solid var(--~blue);outline-offset:3px}
-.~header{display:grid;grid-template-columns:var(--~summary) minmax(0,1fr) 64px;align-items:center;gap:8px;flex:none;height:74px;margin-bottom:var(--~gap)}
+.~header{display:grid;grid-template-columns:var(--~summary) minmax(0,1fr) 118px;align-items:center;gap:8px;flex:none;height:74px;margin-bottom:var(--~gap)}
 .~header-copy{min-width:0;align-self:start}
 .~header h2{display:flex;align-items:center;gap:8px;margin:0 0 4px;white-space:nowrap;font-size:20px;font-weight:650;line-height:1.2}
 .~header h2 i{width:4px;height:4px;border-radius:50%;background:var(--~blue);opacity:.7}
@@ -50,9 +50,16 @@ export const MARKET_DIALOG_CSS = marketCss(`
 [data-~dialog] button.~companion-trigger:hover:not(:disabled){background:transparent}
 .~companion-trigger .~companion{width:100%;flex:1;padding-left:clamp(16px,calc(20% - 44px),48px)}
 .~companion-trigger .~companion-speech{padding:0;background:none;font-size:11px;line-height:1.4}
-.~window-controls{display:grid;gap:var(--~gap);align-self:start;width:64px}
-.~window-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-[data-~dialog] .~motion{display:flex;gap:4px;align-items:center;justify-content:center;white-space:nowrap;width:100%;height:var(--~control);min-height:var(--~control);margin-top:4px;padding:0;font-size:12px;color:var(--~blue-text)}
+.~window-controls{display:grid;grid-template-columns:48px 64px;gap:var(--~gap) 6px;align-self:start;width:118px;justify-items:end}
+.~window-actions{display:flex;align-items:center;gap:8px;grid-area:1/2}
+.~window-controls .~motion{grid-area:2/2}.~window-controls .~clock{grid-area:3/2}
+.~studio-entry{grid-area:1/1/4/2;justify-self:stretch;min-height:0;border:1px solid var(--~border);border-radius:8px;background:var(--~paper-2);display:grid;grid-auto-rows:1fr;position:relative}
+[data-~dialog] .~studio-entry button{display:grid;place-content:center;justify-items:center;gap:1px;min-height:0;padding:0;border:0;background:transparent;color:var(--~blue-text);font-family:inherit;font-weight:650;font-size:11px;line-height:1.1}
+.~studio-entry svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+.~studio-entry button+button::before{content:'';position:absolute;top:50%;left:9px;right:9px;border-top:1px solid var(--~border)}
+@media(max-width:600px),(pointer:coarse){.~studio-entry{grid-row:1/3}[data-~dialog] .~studio-entry button{grid-auto-flow:column;align-items:center;gap:2px}.~studio-entry svg{width:13px;height:13px}}
+.~window-controls .~clock{width:64px}
+[data-~dialog] .~motion{display:flex;gap:4px;align-items:center;justify-content:center;white-space:nowrap;width:64px;height:var(--~control);min-height:var(--~control);margin-top:4px;padding:0;font-size:12px;color:var(--~blue-text)}
 [data-~dialog] button.~motion:hover:not(:disabled){background:transparent}
 .~motion>span:first-child{font-size:17px}
 .~clock{text-align:center;font-size:10px;line-height:13px;white-space:nowrap;color:var(--~sub)}
@@ -78,7 +85,7 @@ export const MARKET_DIALOG_CSS = marketCss(`
 .~chart-quotes b{font-size:12px;font-weight:600;white-space:nowrap}
 .~chart-scroll{position:relative;flex:1;min-height:140px;overflow:hidden}
 .~chart-scroll>svg{width:100%;height:100%;display:block}
-.~chart-tip{position:absolute;z-index:3;pointer-events:none;padding:6px 8px;border:1px solid var(--~border);border-radius:7px;background:var(--~paper);color:var(--~ink);font-size:11px;line-height:16px;box-shadow:0 2px 8px #081d461c}
+.~chart-tip{box-sizing:border-box;max-height:calc(100% - 16px);overflow:auto;overflow-wrap:anywhere;position:absolute;z-index:3;pointer-events:none;padding:6px 8px;border:1px solid var(--~border);border-radius:7px;background:var(--~paper);color:var(--~ink);font-size:11px;line-height:16px;box-shadow:0 2px 8px #081d461c}
 .~chart-tip>b,.~chart-tip>span{display:block}
 .~stage-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;flex:none;height:46px;margin-top:4px;padding:3px;background:var(--~paper-2);border-radius:10px}
 [data-~dialog] .~stage-tabs button{padding:0;min-width:0;min-height:40px;border-radius:8px;color:var(--~sub)}
@@ -147,9 +154,10 @@ export const MARKET_DIALOG_CSS = marketCss(`
 .~receipt small{font-size:11px;color:var(--~sub)}
 ${MARKET_MOTION_CSS}
 ${COMPANION_CSS}
+@media(min-width:601px) and (max-width:680px){[data-~dialog]{--~summary:clamp(125px,calc(100vw - 476px),200px)}}
 @media(max-width:600px){
  [data-~dialog]{height:min(600px,calc(100dvh - 24px))}
- .~header{height:155px;grid-template-columns:minmax(0,1fr) 64px;grid-template-rows:67px 88px;gap:0 8px}
+ .~header{height:155px;grid-template-columns:minmax(0,1fr) 118px;grid-template-rows:67px 88px;gap:0 8px}
  .~header h2{font-size:18px;gap:6px;margin-bottom:4px}
  .~header h2 small{font-size:12px}
  [data-~dialog] .~companion-trigger{grid-column:1/-1;grid-row:2;height:88px}
@@ -157,6 +165,7 @@ ${COMPANION_CSS}
  .~companion-trigger .~companion>svg{width:84px;height:88px}
  .~window-controls{grid-column:2;grid-row:1}
  .~chart{min-height:212px}
+ .~chart-toolbar{width:min(var(--~summary),calc(100% - 126px))}
  .~footer{height:auto;min-height:46px;grid-template-columns:1fr;gap:2px;padding-top:4px}
  .~footer-actions{border-left:0;padding-left:0;grid-template-columns:max-content max-content;justify-content:end;gap:16px}
  [data-~dialog] .~footer-actions>button{min-height:24px;padding:2px 0}
@@ -185,8 +194,10 @@ ${COMPANION_CSS}
  .~header h2 i{width:3px;height:3px}
  .~wallet{font-size:9px}
  .~wallet strong{font-size:12px}
- .~chart-toolbar{gap:4px}
- [data-~dialog] .~chart-toolbar button{padding:3px 5px}
+ .~chart-toolbar{gap:2px}
+ .~chart-toolbar>div{gap:1px}
+ .~chart-window{max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:right;line-height:12px}
+ [data-~dialog] .~chart-toolbar button{padding:3px}
  .~stage-tabs [data-has-position=true] em,.~stage-tabs svg{display:none}
  .~stage-tabs :is(strong,small){gap:3px;font-size:10px}
  .~stage-tabs b{font-size:11px}
@@ -199,6 +210,32 @@ ${COMPANION_CSS}
  .~footer-metrics .~pool:last-child .~metric-label{flex-wrap:wrap;gap:0 2px}
  .~connection{font-size:9px}
  [data-~dialog] .~footer-actions>button{min-height:22px;padding:0}
+}
+.~stage[data-single]{height:auto;container-type:inline-size}
+.~stage[data-single] .~batch{height:auto;display:grid;grid-template-columns:minmax(138px,.95fr) minmax(0,2.45fr);gap:12px;align-items:center;padding:9px 0}
+.~day-context{min-width:0;display:grid;gap:2px}
+.~day-context>div{display:flex;align-items:center;flex-wrap:wrap;gap:5px;min-height:17px}
+.~day-context b{font-size:14px;color:var(--~ink)}
+.~day-context time,.~day-status,.~day-points span{font-size:11px;color:var(--~sub)}
+.~day-context svg{width:15px;height:15px;fill:none;stroke:var(--~blue-text);stroke-width:1.6}
+.~day-status::before{content:'';display:inline-block;width:4px;height:4px;margin:0 5px 2px 0;border-radius:50%;background:var(--~blue)}
+[data-~dialog] .~day-context button{padding:1px 3px;min-height:21px;font-size:11px;color:var(--~ink)}
+[data-~dialog] .~day-context .~day-withdraw{color:var(--~blue-text)}
+.~day-points{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.~day-points b{display:block;color:var(--~ink);font-size:13px}
+.~stage[data-single] .~order{height:auto;grid-template-columns:minmax(108px,1.3fr) minmax(57px,.7fr) minmax(74px,.9fr);grid-template-rows:auto;gap:7px}
+.~stage[data-single] .~direction{max-width:none}
+.~stage[data-single] .~order-actions{grid-column:auto;grid-template-columns:1fr}
+.~stage[data-single] .~amount{display:flex;justify-content:center;gap:3px;padding:0 4px}
+.~stage[data-single] .~amount svg{display:none}
+.~stage[data-single] .~amount input{width:7.5ch;min-width:0;max-width:72%;text-align:right}
+@container(max-width:535px){
+ .~stage[data-single] .~batch{grid-template-columns:minmax(0,1fr);gap:5px}
+ .~day-context{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px 8px}
+}
+@container(max-width:285px){
+ .~stage[data-single] .~order{grid-template-columns:1.4fr 1fr}
+ .~stage[data-single] .~order-actions{grid-column:1/-1}
 }
 @media(prefers-reduced-motion:reduce){[data-~dialog] *,[data-~dialog] *::before,[data-~dialog] *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 `)

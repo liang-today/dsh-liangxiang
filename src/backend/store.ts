@@ -397,7 +397,7 @@ export function openBackendStore(databasePath: string): BackendStore {
   )
   const resetUsedIncense = db.prepare(
     `UPDATE daily_incense_state
-        SET used_incense = 0, version = version + 1, updated_at = ?
+        SET spent_before_reset = spent_before_reset + used_incense, used_incense = 0, version = version + 1, updated_at = ?
       WHERE business_date = ? AND used_incense > 0`,
   )
   const insertStats = db.prepare(

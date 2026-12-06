@@ -24,6 +24,7 @@
 这些文件仍随实现维护，但不是新的契约。只按当前任务选读：
 
 - 数据流与用户操作：`DATA_FLOW.md`、`TROUBLESHOOTING.md`。
+- [梁小号投稿与播出](RADIO_REVIEW.md)说明截稿、撤稿和扣香规则。
 - 官方安装仍显示旧版、发布等待期与版本核对：`INSTALL_VERSION_DIAGNOSIS.md`。
 - fork → main 协作、三平台与完整安装门禁、DSH alpha 预警：`CI.md`。
 - 运维与恢复：`121-vps-deploy.md`、`122-identity-recovery.md`、

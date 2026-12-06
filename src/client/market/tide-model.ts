@@ -40,15 +40,7 @@ export function marketTideGaps(candles: readonly MarketCandle[], sourceIntervalM
   return gaps
 }
 
-/**
- * Shape-preserving cubic Hermite drawing through the official close samples.
- * Tangents are limited per interval so the decorative curve cannot overshoot
- * either endpoint. Tooltips and settlement still use the original samples.
- */
-export function marketTidePath(samples: readonly TideSample[], project: (sample: TideSample) => { x: number, y: number }, bottom: number): { line: string, area: string } {
-  if (samples.length === 0) return { line: '', area: '' }
-  const points = samples.map(project)
-  const first = points[0]!, last = points[points.length - 1]!
+function tideTangents(points: readonly { x: number, y: number }[]): { widths: number[], tangents: number[] } {
   const widths = points.slice(1).map((point, i) => point.x - points[i]!.x)
   const slopes = widths.map((width, i) => width > 0 ? (points[i + 1]!.y - points[i]!.y) / width : 0)
   const tangents = points.map((_, i) => {
@@ -70,6 +62,33 @@ export function marketTidePath(samples: readonly TideSample[], project: (sample:
       tangents[i + 1] = factor * tangents[i + 1]!
     }
   }
+  return { widths, tangents }
+}
+
+/** Draw-time interpolation on the SAME curve, never a financial/settlement value. */
+export function marketTideSampleAt(samples: readonly TideSample[], at: number): TideSample | null {
+  const exact = samples.filter(sample => sample.at === at).at(-1)
+  if (exact) return exact
+  const index = samples.findIndex((sample, i) => i > 0 && samples[i - 1]!.at < at && sample.at > at)
+  if (index < 1) return null
+  const points = samples.map(sample => ({ x: sample.at, y: sample.ratio }))
+  const { widths, tangents } = tideTangents(points)
+  const before = samples[index - 1]!, after = samples[index]!, width = widths[index - 1]!, t = (at - before.at) / width
+  const ratio = (2*t*t*t - 3*t*t + 1)*before.ratio + (t*t*t - 2*t*t + t)*width*tangents[index - 1]!
+    + (-2*t*t*t + 3*t*t)*after.ratio + (t*t*t - t*t)*width*tangents[index]!
+  return { at, ratio }
+}
+
+/**
+ * Shape-preserving cubic Hermite drawing through the official close samples.
+ * Tangents are limited per interval so the decorative curve cannot overshoot
+ * either endpoint. Tooltips and settlement still use the original samples.
+ */
+export function marketTidePath(samples: readonly TideSample[], project: (sample: TideSample) => { x: number, y: number }, bottom: number): { line: string, area: string } {
+  if (samples.length === 0) return { line: '', area: '' }
+  const points = samples.map(project)
+  const first = points[0]!, last = points[points.length - 1]!
+  const { widths, tangents } = tideTangents(points)
   let line = `M${first.x.toFixed(2)},${first.y.toFixed(2)}`
   for (let i = 1; i < points.length; i++) {
     const before = points[i - 1]!, point = points[i]!, width = widths[i - 1]!

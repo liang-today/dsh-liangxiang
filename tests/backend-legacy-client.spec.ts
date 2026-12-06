@@ -32,9 +32,9 @@ function enroll(store: BackendStore, fingerprint: string): CommunityKeypair {
     device_fingerprint: fingerprint, created_at: START, last_seen_at: START })
   return key
 }
-async function modernServer() {
+async function modernServer(rate = 0) {
   const f = createBackendFixture({}, START)
-  const api = createBackendHttpApi({ service: f.service, store: f.store, voteRateLimitPerMinute: 0, log: () => undefined })
+  const api = createBackendHttpApi({ service: f.service, store: f.store, voteClock: f.clock, voteRateLimitPerMinute: rate, log: () => undefined })
   const baseUrl = await listen(api.server)
   cleanups.push(async () => { api.reset(); await new Promise<void>(resolve => api.server.close(() => resolve())); f.close() })
   const key = enroll(f.store, 'legacy-compatible-installation')
@@ -89,6 +89,40 @@ async function legacyServer() {
 }
 
 describe('published 1.2 clients during cumulative-wallet rollout', () => {
+  it('publishes the actual reduced rate budget, including cooldown and refill, through signed HTTP', async () => {
+    const h = await modernServer(2), id = h.key.installationId
+    const boot = await h.modern.bootstrap(id)
+    expect(boot.authoritative_personal_state.quota?.vote_available_now).toBe(2)
+    const intent = { case_id: boot.active_case.id, vote_type: 'up' as const, count: 100, request_id: 'quota-rate-first' }
+    const first = await h.modern.vote(id, intent)
+    expect(first.result).toMatchObject({ status: 'accepted', spent_incense: 2 })
+    expect(first.authoritative_personal_state.quota?.vote_available_now).toBe(0)
+    await expect(h.modern.vote(id, { ...intent, request_id: 'quota-rate-second' })).rejects.toMatchObject({
+      status: 429, retryAfterMs: 30000 })
+    h.clock.advance(30000)
+    expect((await h.modern.dailyState(id)).authoritative_personal_state.quota?.vote_available_now).toBe(1)
+  })
+
+  it('serves published daily clients at both caps and keeps their replays readable', async () => {
+    const h = await modernServer(), id = h.key.installationId
+    const start = await h.legacy.bootstrap(id)
+    const threshold = start.authoritative_personal_state.token_per_incense
+    for (const amount of [4500, 9000, 12000]) {
+      await h.legacy.submitClaim(id, amount * threshold, start.business_date)
+    }
+    expect((await h.legacy.dailyState(id)).authoritative_personal_state).toMatchObject({
+      earned_incense: 10000, claimed_effective_tokens: 10000 * threshold, remaining_incense: 10000 })
+    const intent = { case_id: start.active_case.id, vote_type: 'up' as const, count: 500, request_id: 'at-cap-legacy' }
+    for (let i = 0; i < 10; i++) {
+      expect((await h.legacy.vote(id, { ...intent, request_id: `legacy-cap-${i}` })).result.status).toBe('accepted')
+    }
+    expect((await h.legacy.vote(id, intent)).result).toMatchObject({ status: 'rejected', reason: 'invalid_intent' })
+    expect((await h.legacy.vote(id, { ...intent, request_id: 'legacy-cap-9' })).result).toMatchObject({ status: 'accepted', replayed: true })
+    expect((await h.modern.bootstrap(id)).authoritative_personal_state).toMatchObject({
+      earned_incense: 10000, claimed_effective_tokens: 12000 * threshold, remaining_incense: 5000,
+      quota: { vote_remaining: 0, mint_remaining: 0, vote_available_now: 500 } })
+  })
+
   it('keeps signed old bootstrap, actual claims, count intents, replay and history usable', async () => {
     const h = await modernServer(), id = h.key.installationId
     const boot = await h.legacy.bootstrap(id)

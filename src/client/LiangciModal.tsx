@@ -31,6 +31,7 @@ import { LiangAvatar, LIANGZI_LABEL_COLOR } from './LiangAvatar.tsx'
 import { LiangciIcon } from './LiangciIcon.tsx'
 import { color as dshColor, font } from './theme.ts'
 import { MAIN_PANEL_THEME_CSS, mainColor } from './main-panel-theme.ts'
+import { DialogCloseButton } from './DialogCloseButton.tsx'
 
 /** Same blue paper and readable accents as 今日梁案, scoped to this dialog. */
 const color = {
@@ -53,8 +54,9 @@ export interface LiangciModalProps {
   businessDate: string
   history: LiangciHistoryState
   reducedMotion: boolean
-  onClose: () => void
+  onClose: (keyboard?: boolean) => void
   onRetry: () => void
+  restoreFocus?: boolean
 }
 
 type Selection =
@@ -133,9 +135,10 @@ ${MAIN_PANEL_THEME_CSS}
 }
 @media (max-width: 760px) {
   [data-liangci-dialog] { width: calc(100vw - 20px) !important; padding: 16px !important; }
-  [data-liangci-header] { grid-template-columns: 1fr auto !important; }
+  [data-liangci-header] { grid-template-columns: minmax(0,1fr) 28px !important; }
+  [data-liangci-close] { grid-column:2;grid-row:1; }
+  [data-liangci-month-nav] { grid-column:1 / -1;grid-row:2; }
   [data-liangci-summary-wrap] { grid-column: 1 / -1; justify-self: stretch !important; display: flex; justify-content: center; }
-  [data-liangci-month-nav] { padding-right: 28px; }
 }
 @media (prefers-reduced-motion: reduce) {
   [data-liangci-dialog] { animation: none !important; }
@@ -658,6 +661,7 @@ export function LiangciModal({
   reducedMotion,
   onClose,
   onRetry,
+  restoreFocus = true,
 }: LiangciModalProps): ReactElement {
   const currentMonth = businessDate.slice(0, 7)
   const [displayedMonth, setDisplayedMonth] = useState(currentMonth)
@@ -674,7 +678,7 @@ export function LiangciModal({
       if (event.key === 'Escape') {
         event.preventDefault()
         event.stopPropagation()
-        onClose()
+        onClose(true)
         return
       }
       if (event.key !== 'Tab' || dialog === null) return
@@ -701,9 +705,9 @@ export function LiangciModal({
     return () => {
       document.removeEventListener('keydown', onKeyDown, true)
       document.body.style.overflow = originalOverflow
-      previous?.focus()
+      if (restoreFocus) previous?.focus()
     }
-  }, [onClose])
+  }, [onClose, restoreFocus])
 
   const archive = history.archive
   const days = archive?.days ?? []
@@ -730,7 +734,7 @@ export function LiangciModal({
     <div
       data-liangci-backdrop=""
       onClick={(event) => {
-        if (event.target === event.currentTarget) onClose()
+        if (event.target === event.currentTarget) onClose(false)
       }}
       style={{
         position: 'fixed',
@@ -779,7 +783,7 @@ export function LiangciModal({
           data-liangci-header=""
           style={{
             display: 'grid',
-            gridTemplateColumns: '210px 1fr 220px',
+            gridTemplateColumns: 'minmax(140px,1fr) auto minmax(160px,1fr) 28px',
             alignItems: 'center',
             gap: '14px',
           }}
@@ -798,7 +802,7 @@ export function LiangciModal({
             <strong style={{ minWidth: '130px', textAlign: 'center', fontSize: '16px', fontWeight: 680, fontVariantNumeric: 'tabular-nums' }}>{monthTitle(displayedMonth)}</strong>
             <button type="button" data-liangci-nav="next" aria-label="下个月" disabled={displayedMonth >= currentMonth} onClick={() => moveMonth(1)} style={{ ...bareButton, width: '30px', height: '30px', borderRadius: '8px', fontSize: '20px' }}>›</button>
           </div>
-          <div data-liangci-summary-wrap="" style={{ justifySelf: 'end', marginRight: '12px' }}>
+          <div data-liangci-summary-wrap="" style={{ justifySelf: 'end' }}>
             <MonthSummary
               monthId={displayedMonth}
               period={monthPeriod}
@@ -807,16 +811,8 @@ export function LiangciModal({
               onSelect={() => setSelection({ kind: 'month', id: displayedMonth })}
             />
           </div>
+          <DialogCloseButton data-liangci-close="" label="关闭梁祠" onClose={onClose} />
         </header>
-        <button
-          type="button"
-          data-liangci-close=""
-          aria-label="关闭梁祠"
-          onClick={onClose}
-          style={{ ...bareButton, position: 'absolute', top: '7px', right: '8px', width: '28px', height: '28px', borderRadius: '8px', fontSize: '19px', lineHeight: 1, zIndex: 2 }}
-        >
-          ×
-        </button>
 
         {history.status === 'stale' && (
           <div role="status" data-liangci-stale="" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', padding: '7px 10px', borderRadius: '8px', border: `1px solid color-mix(in srgb, ${color.warn} 35%, ${color.border})`, background: `color-mix(in srgb, ${color.warn} 7%, ${color.bgLayer})`, color: color.textSecondary, fontSize: '11px' }}>

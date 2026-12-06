@@ -14,6 +14,15 @@ for (const item of policy.blocked_phrase_hashes) {
   blocked.get(item.length).add(item.sha256);
 }
 
+// User-facing copy may explain how a submission is reviewed, but publishing a
+// private delivery destination alongside the review workflow is a separate risk.
+export function exposesPrivateRouting(value) {
+  const channel = /微信|私人群|个人邮箱|私聊|Server\s*酱|ServerChan|SendKey/i;
+  const delivery = /汇总|选案|选稿|待审|审稿台|主理人|运营者|管理员|(?:所有|全部)(?:稿件|原稿|投稿)/;
+  return value.normalize('NFKC').split(/[。！？\n]/u).some(sentence =>
+    channel.test(sentence) && delivery.test(sentence));
+}
+
 export function inspectText(value, phrasePolicy = blocked) {
   const text = value.normalize('NFKC');
   const findings = new Set();
@@ -99,7 +108,11 @@ function inspectFiles(staged, errors, ref = 'HEAD') {
     }
     const buffer = execFileSync('git', ['show', staged ? `:${name}` : `${ref}:${name}`], { maxBuffer: 32 * 1024 * 1024 });
     if (buffer.includes(0)) continue;
-    const categories = inspectText(buffer.toString('utf8'));
+    const text = buffer.toString('utf8');
+    const categories = inspectText(text);
+    if (/^(?:src\/client\/|docs\/|README|SECURITY|CHANGELOG|PRIVACY|package\.json$)/i.test(name) && exposesPrivateRouting(text)) {
+      categories.push('private-delivery-in-public-copy');
+    }
     if (categories.length) errors.push({ location: 'tracked-file', categories });
   }
 }

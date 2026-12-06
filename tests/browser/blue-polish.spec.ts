@@ -41,7 +41,7 @@ test('personal incense units share a readable font and baseline without clipping
   await bootInstalledLiangxiang(page)
   const panel = await openPanel(page), units = panel.locator('[data-liangxiang-personal-unit]')
   await expect(units).toHaveCount(2)
-  await expect(units).toHaveText(['炷', '量'])
+  await expect(units).toHaveText(['炷', '炷'])
   const styles = await units.evaluateAll(nodes => nodes.map(element => {
     const style = getComputedStyle(element), box = element.getBoundingClientRect()
     return { fontFamily: style.fontFamily, fontSize: style.fontSize, fontWeight: style.fontWeight,
@@ -66,7 +66,7 @@ test('compact repair row has balanced bottom spacing and confirmation fits witho
   await expect(drawer).toBeVisible()
   await waitForSettledAnimations(drawer)
   const original = (await drawer.boundingBox())!, repairBox = (await repair.boundingBox())!
-  expect(original.height).toBe(180)
+  expect(original.height).toBe(172)
   const gap = original.y + original.height - repairBox.y - repairBox.height
   expect(gap).toBeGreaterThanOrEqual(4)
   expect(gap).toBeLessThanOrEqual(16)

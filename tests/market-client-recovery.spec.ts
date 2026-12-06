@@ -36,6 +36,29 @@ function harness() {
 }
 
 describe('browser market connection recovery', () => {
+  it('adopts another wallet’s adjustment while the captured business clock is paused and rejects the delayed old pool', async () => {
+    const h = harness()
+    const original = state()
+    // Use the same shape as a three-tab legacy projection, with the active exposure in its last tab.
+    const market = {id:'market-paused',case_id:'case-paused',business_date:'2027-01-02',timezone:'Asia/Shanghai',
+      rule_version:'liangxiang-market-v3',opens_at:10,closes_at:900,status:'open',close_point:null,
+      batches:([1,2,3] as const).map(batch => ({batch,opens_at:batch*10,locks_at:batch*10+2,reference_at:batch*10+3,
+        status:'open',result:null,reference:null,position:null,long_incense:batch===3 ? 10_000 : 0,short_incense:batch===3 ? 500 : 0}))}
+    const pool = (revision:number, short:number, at:number, walletVersion:number) => ({
+      ...original, server_time:at, current_point:null, wallet:{...original.wallet,version:walletVersion},
+      market:{...market,revision,batches:market.batches.map(b=>({...b,short_incense:b.batch===3?short:0}))},
+    })
+    const first = pool(8,500,original.server_time+25_000,7)
+    h.read.mockResolvedValue({body:first,scope:'recovery-client'})
+    await h.session.start()
+    h.streams[0]!.frame(pool(9,500_000,original.server_time,7),'recovery-client')
+    expect(h.session.getSnapshot().state?.market?.batches[2]?.short_incense).toBe(500_000)
+    h.streams[0]!.frame(pool(8,500,original.server_time+30_000,7),'recovery-client')
+    expect(h.session.getSnapshot().state?.market?.batches[2]?.short_incense).toBe(500_000)
+    h.streams[0]!.frame(pool(10,500,original.server_time,6),'recovery-client')
+    expect(h.session.getSnapshot().state?.market?.batches[2]?.short_incense).toBe(500)
+    expect(h.session.getSnapshot().state?.wallet.version).toBe(7)
+  })
   it('recovers history separately after five seconds without muting live trading or adding healthy reads', async () => {
     const h = harness()
     h.history.mockRejectedValueOnce(new Error('history unavailable'))

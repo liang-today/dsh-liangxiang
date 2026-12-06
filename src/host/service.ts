@@ -8,6 +8,7 @@
  * Both report the mode inside the wire frame, so the client can never mistake
  * one for the other.
  */
+import type { StudioIntent, TheaterWallet } from '../shared/theater.ts'
 import type { VoteResult } from '../domain/index.ts'
 import type { UsageObservationOrigin } from '../compat/dsh/usage-observer.ts'
 import type { LiangxiangWireState, WireVoteRequest } from '../shared/wire.ts'
@@ -30,6 +31,7 @@ export interface LiangHostService {
   history: (afterVersion?: number) => V1HistoryResponse | Promise<V1HistoryResponse>
   /** Community-only cold market channels; offline authority never imports them. */
   market?: () => Promise<MarketState>
+  theater?: (order?: StudioIntent, practice?: string) => Promise<TheaterWallet>
   marketPosition?: (intent: MarketPositionRequest) => Promise<MarketPositionResponse>
   marketCandles?: (query?: MarketCandlesQuery) => Promise<MarketCandlesResponse>
   marketHistory?: (query?: MarketHistoryQuery) => Promise<MarketHistoryResponse>

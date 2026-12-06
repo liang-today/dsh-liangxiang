@@ -1,3 +1,4 @@
+import type { IncenseQuota } from '../shared/incense-quota.ts'
 /**
  * Client view store vocabulary + the MOCK implementation (tests/demos).
  *
@@ -64,6 +65,7 @@ export interface LiangxiangViewState {
   observedEarnedIncenseToday: number
   /** Active operator notice; displayed only in the existing feedback row. */
   broadcast: WireBroadcast | null
+  quota?: IncenseQuota
   dayEnd?: WireDayEnd
   timedIncense?: TimedIncenseLedger
 }
@@ -88,6 +90,7 @@ export function wireToViewState(wire: LiangxiangWireState, connection: Connectio
     accountingAvailable: wire.accounting.available,
     accountingNotice: wire.accounting.notice,
     broadcast: wire.broadcast,
+    ...(wire.personal.quota === undefined ? {} : { quota: wire.personal.quota }),
     ...(wire.dayEnd === undefined ? {} : { dayEnd: wire.dayEnd }),
     ...(wire.timedIncense === undefined ? {} : { timedIncense: wire.timedIncense }),
     authorityMode: wire.authorityMode,
@@ -113,7 +116,9 @@ export function wireToViewState(wire: LiangxiangWireState, connection: Connectio
         // animate next-incense progress but cannot create spendable wallet funds.
         const confirmed = wire.personal.confirmedEffectiveTokensToday ?? wire.personal.effectiveTokensToday
         const pending = Math.max(0, wire.personal.effectiveTokensToday - confirmed)
-        const observed = wallet.token_remainder + pending
+        const room = wire.personal.quota?.mint_remaining
+        const observed = room === undefined ? wallet.token_remainder + pending
+          : room === 0 ? wallet.token_remainder : Math.min(room * wallet.token_per_incense, wallet.token_remainder + pending)
         const remainder = observed % wallet.token_per_incense
         return {
           personal: {

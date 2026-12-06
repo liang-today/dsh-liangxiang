@@ -1,8 +1,10 @@
+import { StudioRequestError } from '../shared/api-error.ts'
+import { DAILY_MINT_LIMIT, DAILY_VOTE_LIMIT, type IncenseQuota } from '../shared/incense-quota.ts'
 /** Server-owned cumulative wallet and three sealed pari-mutuel pools. */
-import { MARKET_BATCH_HOURS, isMarketRuleVersion, compareMarketRatios, distributeMarketPool, marketBusinessHour, validMarketReference, type MarketRuleVersion } from '../domain/market.ts'
+import { MARKET_CAPPED_RULE_VERSION, MARKET_MAX_PROFIT_MULTIPLE, isDailyMarket, marketLockRefunds, MARKET_SINGLE_RULE_VERSION, MARKET_BATCH_HOURS, isMarketRuleVersion, compareMarketRatios, distributeMarketPool, marketBusinessHour, validMarketReference, type MarketRuleVersion } from '../domain/market.ts'
 import {
   MARKET_CANDLE_INTERVAL_MS, MARKET_LEGACY_CANDLE_INTERVAL_MS, MARKET_CANDLES_PAGE_MAX, MARKET_HISTORY_PAGE_DEFAULT,
-  MARKET_HISTORY_PAGE_MAX, MARKET_RULE_VERSION,
+  MARKET_HISTORY_PAGE_MAX, MARKET_RULE_VERSION, LEGACY_DAILY_BATCH,
   type DailyMarket, type MarketBatch, type MarketBatchId, type MarketCandlesResponse,
   type MarketHistoryResponse, type MarketPoint, type MarketPositionRequest,
   type MarketPositionResponse, type MarketReceipt, type MarketResult, type MarketSide,
@@ -11,6 +13,7 @@ import {
 import { businessDayEndsAt, createBusinessDateProvider } from '../shared/business-date.ts'
 import { WireError } from '../shared/wire.ts'
 import type { BackendStore, CaseRow, IncenseRow, StatsRow } from './store.ts'
+import type { StudioFunds, StudioMovement } from './studio-funds.ts'
 import { BackendConfigError } from './config.ts'
 
 interface WalletRow { installation_id: string, available: number, frozen: number, token_remainder: number, token_per_incense: number, version: number, cumulative_since: number | null, daily_business_date: string }
@@ -26,7 +29,7 @@ export class MarketLedger {
   private readonly statements = new Map<string, ReturnType<BackendStore['database']['prepare']>>()
   private readonly stateOwners = new WeakMap<MarketState, string>()
   private cachedRollbackVersion = -1
-  constructor(private readonly store: BackendStore, private readonly timezone: string) {
+  constructor(private readonly store: BackendStore, private readonly timezone: string, private readonly singlePool = false, private readonly singleFrom?: string, private readonly cappedDaily = false) {
     this.db = store.database
   }
 
@@ -110,6 +113,18 @@ export class MarketLedger {
     return this.walletRow(installation)!
   }
 
+  dailyQuota(installation: string, date: string): IncenseQuota {
+    const totals = this.prepare(`WITH owners(id) AS (
+      SELECT ? UNION SELECT installation_id FROM incense_quota_binding WHERE device_fingerprint=(
+        SELECT device_fingerprint FROM incense_quota_binding WHERE installation_id=?))
+      SELECT COALESCE(SUM(d.used_incense + d.spent_before_reset),0) used, COALESCE(SUM(c.minted_incense),0) minted FROM owners
+      LEFT JOIN daily_incense_state d ON d.installation_id=owners.id AND d.business_date=?
+      LEFT JOIN incense_wallet_cursor c ON c.installation_id=owners.id AND c.business_date=?`)
+      .get(installation, installation, date, date) as { used: number, minted: number }
+    return { vote_remaining: Math.max(0, DAILY_VOTE_LIMIT - totals.used),
+      mint_remaining: Math.max(0, DAILY_MINT_LIMIT - totals.minted) }
+  }
+
   syncClaim(row: IncenseRow, now: number, kind = 'incense'): void {
     const wallet = this.ensureWallet(row.installation_id, row.business_date, row.token_per_incense, now)
     this.prepare(`INSERT OR IGNORE INTO incense_wallet_cursor
@@ -121,9 +136,12 @@ export class MarketLedger {
     if (wallet.token_per_incense !== row.token_per_incense) throw new Error('wallet token threshold changed without migration')
     const total = wallet.token_remainder + delta
     if (!Number.isSafeInteger(total)) throw new Error('wallet token amount exceeds safe integer range')
-    const minted = Math.floor(total / wallet.token_per_incense)
+    const room = this.dailyQuota(row.installation_id, row.business_date).mint_remaining
+    const minted = Math.min(room, Math.floor(total / wallet.token_per_incense))
+    // A cap consumes the whole observed prefix. Never carry discarded over-quota Tokens into tomorrow.
+    const remainder = room === 0 ? wallet.token_remainder : minted === room ? 0 : total % wallet.token_per_incense
     const credited = this.prepare(`UPDATE incense_wallet SET available=available+?, token_remainder=?, version=version+1,updated_at=?
-      WHERE installation_id=? AND available+frozen+?<=9007199254740991`).run(minted, total % wallet.token_per_incense, now, row.installation_id, minted)
+      WHERE installation_id=? AND available+frozen+?<=9007199254740991`).run(minted, remainder, now, row.installation_id, minted)
     if (Number(credited.changes) !== 1) throw new WireError('claim', 'wallet capacity exceeded')
     this.prepare(`UPDATE incense_wallet_cursor SET claimed_tokens=?,minted_incense=minted_incense+?
       WHERE installation_id=? AND business_date=?`).run(row.claimed_effective_tokens, minted, row.installation_id, row.business_date)
@@ -145,6 +163,25 @@ export class MarketLedger {
   }
 
   walletVersion(installation: string): number { return this.walletRow(installation)?.version ?? -1 }
+  /** Studio purchases can only use an already-enabled cumulative community wallet. */
+  studioFunds(): StudioFunds {
+    const dates = createBusinessDateProvider(this.timezone)
+    return {
+      read: owner => {
+        const wallet = this.walletRow(owner)
+        if (wallet?.cumulative_since == null) throw new StudioRequestError('请先连接社区香火钱包。')
+        return { available_incense: wallet.available, total_incense: wallet.available + wallet.frozen }
+      },
+      move: (owner, kind:StudioMovement, amount, receipt, at) => {
+        if (!Number.isSafeInteger(amount) || amount <= 0) throw new StudioRequestError('香火数量无效。')
+        const available = kind === 'release' ? amount : kind === 'air' ? 0 : -amount
+        const frozen = kind === 'reserve' ? amount : kind === 'ticket' ? 0 : -amount
+        if (!this.adjust(owner, available, frozen, 'studio:'+kind+':'+receipt, 'studio_'+kind, dates.businessDateOf(at), at)) {
+          throw new StudioRequestError('可用或预留香火不足。')
+        }
+      },
+    }
+  }
   streamRevision(): string {
     const row = this.prepare('SELECT id,version FROM liang_market ORDER BY business_date DESC LIMIT 1')
       .get() as { id: string, version: number } | undefined
@@ -169,13 +206,15 @@ export class MarketLedger {
     // A same-day operator replacement ends the one daily game, never starts a second.
     if (this.prepare('SELECT 1 FROM liang_market WHERE business_date=?').get(caseRow.business_date) !== undefined) return
     const date = caseRow.business_date
-    const opens = marketBusinessHour(date, this.timezone, MARKET_BATCH_HOURS[0][0])
+    const daily = this.singlePool || (this.singleFrom !== undefined && date >= this.singleFrom)
+    const rule = daily ? (this.cappedDaily ? MARKET_CAPPED_RULE_VERSION : MARKET_SINGLE_RULE_VERSION) : MARKET_RULE_VERSION
+    const hours = daily ? [[9, 19, 19] as const] : MARKET_BATCH_HOURS
+    const opens = marketBusinessHour(date, this.timezone, hours[0]![0])
     const dates = createBusinessDateProvider(this.timezone)
-    const closes = businessDayEndsAt(dates, marketBusinessHour(date, this.timezone, 12))
+    const closes = daily ? marketBusinessHour(date, this.timezone, 22) : businessDayEndsAt(dates, marketBusinessHour(date, this.timezone, 12))
     const id = `market-${caseRow.id}`
     this.prepare(`INSERT INTO liang_market(id,case_id,business_date,timezone,opens_at,closes_at,status,created_at,rule_version)
-      VALUES (?,?,?,?,?,?,'open',?,?)`).run(id, caseRow.id, date, this.timezone, opens, closes, now, MARKET_RULE_VERSION)
-    const hours = MARKET_BATCH_HOURS
+      VALUES (?,?,?,?,?,?,'open',?,?)`).run(id, caseRow.id, date, this.timezone, opens, closes, now, rule)
     for (let i = 0; i < hours.length; i += 1) {
       const [open, lock, reference] = hours[i]!
       // Installing after a cutoff must not invent a historical reference.
@@ -187,6 +226,9 @@ export class MarketLedger {
           marketBusinessHour(date, this.timezone, lock), referenceAt, missed ? 'void' : 'pending', missed ? 'void' : null)
     }
     this.touch(id)
+    // A first read can create today's case after opening. Return the actual
+    // phase immediately, including voiding an already missed reference.
+    this.advance(now)
   }
 
   /** MUST run before a new vote or daily-case rollover mutates raw counts. */
@@ -208,6 +250,7 @@ export class MarketLedger {
           if (!validMarketReference(point) || pools.long === 0 || pools.short === 0) {
             this.settleBatch(market, batch, 'void', null, now)
           } else {
+            if (market.rule_version === MARKET_CAPPED_RULE_VERSION) this.releaseExcess(market, batch, now)
             this.prepare("UPDATE liang_market_batch SET reference_point=?,status='live' WHERE market_id=? AND batch=?")
               .run(JSON.stringify(point), market.id, batch.batch)
             this.touch(market.id)
@@ -272,18 +315,21 @@ export class MarketLedger {
       const reusable = previous !== undefined && this.stateOwners.get(previous) === installation
         && previous.market?.id === market?.id && previous.wallet.version === wallet.version
       const positions = reusable ? previous?.market?.batches : market === null ? [] :
-        (this.prepare('SELECT * FROM liang_market_position WHERE installation_id=? AND market_id=?')
-          .all(installation, market.id) as unknown as PositionRow[])
-          .filter(p => p.amount > 0).map(p => ({ batch: p.batch, position: { side: p.side, amount: p.amount,
-            submitted_at: p.created_at, payout: p.payout } }))
-      const state: MarketState = { ...common, wallet, market: market === null ? null : { ...market,
-        batches: market.batches.map(b => ({ ...b, position: positions?.find(p => p.batch === b.batch)?.position ?? null })) } }
+        (this.prepare(`SELECT p.*, COALESCE(e.available_delta,0) AS released FROM liang_market_position p
+          LEFT JOIN incense_wallet_entry e ON e.installation_id=p.installation_id AND e.reference='cap:'||p.market_id||':'||p.batch
+          WHERE p.installation_id=? AND p.market_id=?`).all(installation, market.id) as unknown as (PositionRow & {released:number})[])
+          .map(p => ({batch:p.batch, lock_refund:p.released, position:p.amount > 0 ? {side:p.side, amount:p.amount, submitted_at:p.created_at, payout:p.payout} : null}))
+      const state: MarketState = { ...common, wallet, market: market === null ? null : {...market,
+        batches:market.batches.map(batch => {
+          const own = positions?.find(p => p.batch === batch.batch)
+          return {...batch, position:own?.position ?? null, ...(own?.lock_refund ? {lock_refund:own.lock_refund} : {})}
+        })} }
       this.stateOwners.set(state, installation)
       return state
     }
   }
 
-  setPosition(installation: string, request: MarketPositionRequest, caseRow: CaseRow, now: number): MarketPositionResponse {
+  setPosition(installation: string, request: MarketPositionRequest, caseRow: CaseRow, now: number, supportsSingle: boolean): MarketPositionResponse {
     const payload = JSON.stringify([request.market_id, request.batch, request.side, request.amount])
     const old = this.prepare('SELECT payload,accepted,reason FROM liang_market_request WHERE installation_id=? AND request_id=?')
       .get(installation, request.request_id) as { payload: string, accepted: number, reason: string | null } | undefined
@@ -292,21 +338,23 @@ export class MarketLedger {
       state: this.state(installation, caseRow, now) }
     const market = this.marketForCase(caseRow.id)
     if (market !== undefined) this.assertRule(market.rule_version)
-    const batch = market === undefined ? undefined : this.batches(market.id).find(b => b.batch === request.batch)
+    const legacyDaily = isDailyMarket(market?.rule_version) && !supportsSingle
+    const requestedBatch = legacyDaily ? (request.batch === LEGACY_DAILY_BATCH ? 1 : null) : request.batch
+    const batch = market === undefined ? undefined : this.batches(market.id).find(b => b.batch === requestedBatch)
     let reason: string | null = null
     if (market === undefined || market.id !== request.market_id || market.status !== 'open') reason = 'market_not_open'
     else if (batch === undefined || now < batch.opens_at || now >= batch.locks_at || batch.status !== 'open') reason = 'batch_not_open'
-    const prior = market === undefined ? undefined : this.position(market.id, request.batch, installation)
+    const prior = market && batch ? this.position(market.id, batch.batch, installation) : undefined
     const difference = request.amount - (prior?.amount ?? 0)
     if (reason === null && difference > this.wallet(installation).available_incense) reason = 'insufficient_incense'
-    if (reason === null && market !== undefined) {
+    if (reason === null && market && batch) {
       if (!this.adjust(installation, -difference, difference, `order:${request.request_id}`, 'position', market.business_date, now)) {
         reason = 'insufficient_incense'
       } else {
         this.prepare(`INSERT INTO liang_market_position(market_id,batch,installation_id,side,amount,created_at,updated_at)
           VALUES (?,?,?,?,?,?,?) ON CONFLICT(market_id,batch,installation_id) DO UPDATE SET
           side=excluded.side,amount=excluded.amount,updated_at=excluded.updated_at`)
-          .run(market.id, request.batch, installation, request.side ?? prior?.side ?? 'long', request.amount, now, now)
+          .run(market.id, batch.batch, installation, request.side ?? prior?.side ?? 'long', request.amount, now, now)
         this.touch(market.id)
       }
     }
@@ -376,6 +424,19 @@ export class MarketLedger {
       .run(caseRow.id, caseRow.business_date, at, opening, high, low, ratio, stats.up_votes, stats.down_votes, volume)
   }
 
+  private releaseExcess(market: MarketRow, batch: BatchRow, now: number): void {
+    const positions = this.positions(market.id, batch.batch)
+    const refunds = marketLockRefunds(positions.map(p => ({id:p.id, side:p.side, count:p.amount})))
+    for (const p of positions) {
+      const refund = refunds.get(p.id)
+      if (!refund) continue
+      if (!this.adjust(p.installation_id, refund, -refund, `cap:${market.id}:${batch.batch}`, 'lock_refund', market.business_date, now)) {
+        throw new Error('market lock refund does not match frozen funds')
+      }
+      this.prepare('UPDATE liang_market_position SET amount=amount-? WHERE id=?').run(refund, p.id)
+    }
+  }
+
   private settleBatch(market: MarketRow, batch: BatchRow, result: MarketResult, reference: MarketPoint | null, now: number): void {
     const positions = this.positions(market.id, batch.batch).filter(p => p.amount > 0)
     const payouts = distributeMarketPool(positions.map(p => ({ id: p.id, side: p.side, count: p.amount })),
@@ -394,8 +455,10 @@ export class MarketLedger {
   }
 
   private writeReceipts(market: MarketRow, now: number): void {
-    const positions = this.prepare('SELECT * FROM liang_market_position WHERE market_id=? AND amount>0 ORDER BY id').all(market.id) as unknown as PositionRow[]
-    const owners = new Map<string, PositionRow[]>()
+    const positions = this.prepare(`SELECT p.*,COALESCE(e.available_delta,0) AS released FROM liang_market_position p
+      LEFT JOIN incense_wallet_entry e ON e.installation_id=p.installation_id AND e.reference='cap:'||p.market_id||':'||p.batch
+      WHERE p.market_id=? AND (p.amount>0 OR e.id IS NOT NULL) ORDER BY p.id`).all(market.id) as unknown as (PositionRow & {released:number})[]
+    const owners = new Map<string, typeof positions>()
     for (const position of positions) {
       const own = owners.get(position.installation_id)
       if (own === undefined) owners.set(position.installation_id, [position])
@@ -403,15 +466,16 @@ export class MarketLedger {
     }
     const batches = this.batches(market.id)
     for (const [installation, own] of owners) {
-      const invested = own.reduce((n, p) => n + p.amount, 0)
-      const returned = own.reduce((n, p) => n + (p.payout ?? 0), 0)
+      const invested = own.reduce((n, p) => n + p.amount + p.released, 0)
+      const returned = own.reduce((n, p) => n + (p.payout ?? 0) + p.released, 0)
       const receipt: MarketReceipt = { id: `${market.id}:receipt:${own[0]!.id}`, market_id: market.id,
         rule_version: market.rule_version,
         business_date: market.business_date, settled_at: now, invested_incense: invested,
         returned_incense: returned, pnl_incense: returned - invested,
         close_point: this.parsePoint(market.close_point), batches: own.map(p => {
           const batch = batches.find(b => b.batch === p.batch)!
-          return { batch: p.batch, side: p.side, amount: p.amount, payout: p.payout ?? 0,
+          return { batch: p.batch, side: p.side, amount: p.amount + p.released, payout: (p.payout ?? 0) + p.released,
+            ...(p.released ? { lock_refund: p.released } : {}),
             result: batch.result ?? 'void', reference: this.parsePoint(batch.reference_point) }
         }) }
       this.prepare(`INSERT OR IGNORE INTO liang_market_receipt(installation_id,market_id,receipt_json,settled_at)
@@ -449,7 +513,7 @@ export class MarketLedger {
     }
     const ownRows = installation === null ? [] : this.prepare('SELECT * FROM liang_market_position WHERE installation_id=? AND market_id=?')
       .all(installation, market.id) as unknown as PositionRow[]
-    return { id: market.id, case_id: market.case_id, business_date: market.business_date, timezone: market.timezone,
+    return { id: market.id, revision: market.version, case_id: market.case_id, business_date: market.business_date, timezone: market.timezone,
       rule_version: market.rule_version, opens_at: market.opens_at, closes_at: market.closes_at,
       status: market.status, close_point: this.parsePoint(market.close_point), batches: shared.batches.map(batch => {
         const pools = this.pools(market.id, batch.batch, market.version)
@@ -457,6 +521,7 @@ export class MarketLedger {
         return { batch: batch.batch, opens_at: batch.opens_at, locks_at: batch.locks_at,
           reference_at: batch.reference_at, status: batch.status, reference: this.parsePoint(batch.reference_point),
           result: batch.result, long_incense: pools.long, short_incense: pools.short,
+          ...(market.rule_version === MARKET_CAPPED_RULE_VERSION ? { profit_cap: MARKET_MAX_PROFIT_MULTIPLE } : {}),
           position: own === undefined || own.amount === 0 ? null : { side: own.side, amount: own.amount,
             submitted_at: own.created_at, payout: own.payout } }
       }) }

@@ -6,7 +6,14 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { inspectText, assertMetadata, inspectMetadata } from './check-privacy.mjs';
+import { inspectText, exposesPrivateRouting, assertMetadata, inspectMetadata } from './check-privacy.mjs';
+
+test('public copy distinguishes review disclosure from private delivery details', () => {
+  assert.equal(exposesPrivateRouting('把待审材料转发到个人邮箱。'), true);
+  assert.equal(exposesPrivateRouting('投稿会交由第三方协助审核。入选后按原文公开。'), false);
+  assert.equal(exposesPrivateRouting('关注微信。入选时会通知你。'), false);
+  assert.equal(exposesPrivateRouting('你可以选择接收微信通知。'), false);
+});
 
 test('private phrase digests reject context without publishing literal blocked labels', () => {
   const fixture = ['内', '部', '称', '谓'].join('');

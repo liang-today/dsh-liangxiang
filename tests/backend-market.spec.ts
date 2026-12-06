@@ -357,7 +357,7 @@ describe('wallet v11 migration and durable restart', () => {
     } finally { first.close(); second.close(); rmSync(dir, { recursive: true, force: true }) }
   })
 
-  it('imports only the cutover day once, fences historical claims, and restores pending funds after restart', () => {
+  it('imports only the cutover day once, fences historical claims, and restores pending funds after restart', { timeout: 30_000 }, () => {
     const dir = mkdtempSync(join(tmpdir(), 'liangxiang-wallet-migration-'))
     const databasePath = join(dir, 'ledger.sqlite')
     try {

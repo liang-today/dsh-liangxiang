@@ -42,6 +42,7 @@ export interface BackendFixture {
 export function createBackendFixture(
   env: Record<string, string | undefined> = {},
   start = FIXED_NOW,
+  singlePoolRehearsal = false,
 ): BackendFixture {
   const config = resolveBackendConfig(
     { LIANGXIANG_BACKEND_DB: ':memory:', LIANGXIANG_SNAPSHOT_SECONDS: '1', LIANGXIANG_MAX_TOKENS_PER_MINUTE: '0', LIANGXIANG_ADMISSION_INVENTORY_TARGET: '0', ...env },
@@ -49,7 +50,7 @@ export function createBackendFixture(
   )
   const store = openBackendStore(config.databasePath)
   const clock = createMutableClock(start)
-  const service = new LiangxiangBackendService({ store, config, clock, warn: () => undefined })
+  const service = new LiangxiangBackendService({ store, config, clock, singlePoolRehearsal, warn: () => undefined })
   return {
     service,
     store,
