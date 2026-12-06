@@ -1,5 +1,5 @@
 [Unit]
-Description=Liangxiang private radio selection and WeChat digest
+Description=Liangxiang radio selection and notification worker
 After=network-online.target liangxiang-backend.service
 Wants=network-online.target
 PartOf=liangxiang-backend.service
