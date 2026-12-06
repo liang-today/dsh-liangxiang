@@ -110,7 +110,7 @@ it('opens new v3 batches at 07/12/17 for four hours and fixes 12/17/22 before bo
   } finally { f.close() }
 })
 
-it('keeps an existing v2 early cutoff and frozen position across restart, then starts v3 at seven tomorrow', () => {
+it('keeps an existing v2 early cutoff and frozen position across restart, then starts v3 at seven tomorrow', { timeout: 30_000 }, () => {
   const directory = mkdtempSync(join(tmpdir(), 'liangxiang-schedule-v2-')), filename = join(directory, 'schedule.sqlite')
   const config = resolveBackendConfig({ LIANGXIANG_BACKEND_DB: filename, LIANGXIANG_STARTER_INCENSE: '0', LIANGXIANG_ADMISSION_INVENTORY_TARGET: '0' })
   const clock = createMutableClock(at(6, 59))

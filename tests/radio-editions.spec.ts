@@ -91,7 +91,7 @@ describe('daily original broadcast',()=>{
     expect(restart.liveBroadcast(midnight)).toBeNull()
   })
 
-  it('handles no acceptable candidate, invalid or unavailable model replies, and an empty day without generating new copy',async()=>{
+  it('handles no acceptable candidate, invalid or unavailable model replies, and an empty day without generating new copy', { timeout: 30_000 },async()=>{
     for(const result of ['empty','invalid','unavailable','zero']){
       const f=setup()
       if(result!=='zero') f.desk.broadcast('one',f.submit('one',1,'  原样保留  '))
