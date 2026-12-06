@@ -1,3 +1,4 @@
+import { DAILY_VOTE_FULL } from '../shared/incense-quota.ts'
 /**
  * The authoritative Liangxiang service (A3 / DEV_STAGING_ONLY).
  *
@@ -87,6 +88,11 @@ import { MARKET_CANDLE_INTERVAL_MS, parseMarketCandleInterval, type MarketCandle
 class DuplicateRequestSignal extends Error {}
 
 export interface BackendServiceDeps {
+  /** New community markets use the daily rules. Existing markets keep their recorded policy. */
+  communityMarkets?: boolean
+  singlePoolRehearsal?: boolean
+  cappedDailyRehearsal?: boolean
+  studioBroadcast?: (at: number) => V1Broadcast | null
   store: BackendStore
   config: BackendConfig
   clock?: Clock
@@ -101,6 +107,7 @@ export class LiangxiangBackendService {
   private readonly warn: (message: string) => void
   private archiveCheckedBusinessDate: string | null = null
   private readonly marketLedger: MarketLedger
+  private readonly studioBroadcast?: BackendServiceDeps['studioBroadcast']
   // Public decoration follows the published cadence. Never cache wallets,
   // eligibility, identity checks or transaction results here.
   private lifetimeFrame: {
@@ -110,11 +117,14 @@ export class LiangxiangBackendService {
 
   constructor(deps: BackendServiceDeps) {
     this.store = deps.store
+    this.studioBroadcast = deps.studioBroadcast
     this.config = deps.config
     this.clock = deps.clock ?? systemClock
     this.dates = createBusinessDateProvider(deps.config.timezone)
     this.warn = deps.warn ?? ((message) => console.warn(message))
-    this.marketLedger = new MarketLedger(this.store, this.dates.timezone)
+    const singlePool = deps.singlePoolRehearsal || (deps.communityMarkets && !deps.config.singleMarketFrom)
+    this.marketLedger = new MarketLedger(this.store, this.dates.timezone, singlePool,
+      deps.config.singleMarketFrom, deps.communityMarkets || deps.cappedDailyRehearsal)
     this.marketLedger.assertSupportedOpenMarkets()
     this.marketLedger.assertTokenThreshold(this.config.tokenPerIncense, this.businessDate())
     this.marketLedger.initializeWallets(this.businessDate(), this.clock.now())
@@ -138,7 +148,7 @@ export class LiangxiangBackendService {
   /** Current low-disruption client notice, or null outside its active window. */
   activeBroadcast(now = this.clock.now()): V1Broadcast | null {
     const row = this.store.activeBroadcast(now)
-    if (row === undefined) return null
+    if (row === undefined) return this.studioBroadcast?.(now) ?? null
     return {
       id: row.id,
       level: row.level,
@@ -736,12 +746,12 @@ export class LiangxiangBackendService {
     }
   }
 
-  setMarketPosition(installationId: string, request: MarketPositionRequest, now = this.clock.now()): MarketPositionResponse {
+  setMarketPosition(installationId: string, request: MarketPositionRequest, now = this.clock.now(), supportsSingle = true): MarketPositionResponse {
     const caseRow = this.ensureActiveCase(now)
     return this.store.transaction(() => {
       this.marketLedger.advance(now)
       this.ensureRow(installationId, caseRow, now)
-      return this.marketLedger.setPosition(installationId, request, caseRow, now)
+      return this.marketLedger.setPosition(installationId, request, caseRow, now, supportsSingle)
     })
   }
 
@@ -767,6 +777,7 @@ export class LiangxiangBackendService {
 
   marketGlobalStreamVersion(): string { return this.marketLedger.streamRevision() }
   marketWalletVersion(installationId: string): number { return this.marketLedger.walletVersion(installationId) }
+  studioFunds() { return this.marketLedger.studioFunds() }
 
   marketCurrentCandle(): MarketCandlesResponse['candles'][number] | undefined {
     const active = this.ensureActiveCase()
@@ -1046,7 +1057,7 @@ export class LiangxiangBackendService {
       // A fingerprint is self-reported, not proof of the previous key.
       // Never revoke somebody else's identity based on knowing that string.
       throw new CommunityAuthError(409, 'rekey_proof_required',
-        '设备指纹不能证明旧身份归属。请恢复原身份文件；确认空钱包后，可联系管理员解绑设备。')
+        '请恢复原身份文件。若无法恢复，请联系社区支持。')
     })
     if (response.rekeyed) {
       this.warn(`[liangxiang-backend] rekey: device ${deviceFingerprint.slice(0, 8)}… `
@@ -1183,7 +1194,10 @@ export class LiangxiangBackendService {
     const remaining = legacyDaily
       ? legacyDailyPersonal(this.personalState(installationId, target, now)).remaining_incense
       : this.remainingFor(installationId, target)
-    const spent = clampVoteSpend(requestedCount, remaining, maxSpend)
+    const quota = this.marketLedger.dailyQuota(installationId, target.business_date)
+    if (quota.vote_remaining === 0) return this.recordRejectedRequest(installationId, intent, activeCase,
+      requestedCount, now, 'invalid_intent', DAILY_VOTE_FULL)
+    const spent = clampVoteSpend(requestedCount, remaining, Math.min(maxSpend, quota.vote_remaining))
     if (spent < 1) {
       return this.recordRejectedRequest(
         installationId,
@@ -1425,6 +1439,7 @@ export class LiangxiangBackendService {
       starter_tokens: row?.starter_tokens ?? 0,
       claim_source: CLAIM_SOURCE_HOST_OBSERVED,
       claim_verified: false,
+      quota: this.marketLedger.dailyQuota(installationId, caseRow.business_date),
       earned_incense: this.marketLedger.mintedToday(installationId, caseRow.business_date),
       used_incense: used,
       remaining_incense: wallet.available_incense,

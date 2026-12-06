@@ -174,11 +174,10 @@ export function createLiveLiangxiangStore(
           error: archive.stale ? '档案未更新' : null,
         })
       })
-      .catch((error: unknown) => {
+      .catch(() => {
         if (disposed || epoch !== historyEpoch) return
-        const message = error instanceof Error ? error.message : String(error)
         const archive = historyState.archive === null ? null : { ...historyState.archive, stale: true }
-        setHistoryState({ status: 'stale', archive, error: `档案未更新：${message}` })
+        setHistoryState({ status: 'stale', archive, error: '档案未更新' })
       })
       .finally(() => {
         if (epoch === historyEpoch) historyInFlight = null

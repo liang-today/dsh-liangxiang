@@ -23,9 +23,9 @@ export const COMPANION_CSS = marketCss(`
 `)
 
 /** The header fish never supplies financial state, announces live speech or sends data. */
-export function MarketFishCompanion({ mood, animated, visible = true, reaction, loading = false, loadingFailed = false, facts = [] }: {
+export function MarketFishCompanion({ mood, animated, visible = true, reaction, loading = false, loadingFailed = false, facts = [], readPool }: {
   mood: PositionMood, animated: boolean, visible?: boolean, reaction: FishReaction | null,
-  loading?: boolean, loadingFailed?: boolean, facts?: readonly string[],
+  loading?: boolean, loadingFailed?: boolean, facts?: readonly string[], readPool?: (pool: NonNullable<FishReaction['pool']>) => string | undefined,
 }): ReactElement {
   const [available, setAvailable] = useState(() => typeof document === 'undefined'
     || (!document.hidden && !window.matchMedia('(prefers-reduced-motion: reduce)').matches))
@@ -45,7 +45,7 @@ export function MarketFishCompanion({ mood, animated, visible = true, reaction, 
   const accent = useRef<SVGGElement>(null)
   const running = animated && visible && available
   const underwater = mood === 'behind' || mood === 'lost'
-  const quote = active?.text ?? fishResponse(mood, active?.action ?? 'idle', active?.id ?? idleVariant)
+  const quote = (active?.pool && readPool?.(active.pool)) ?? active?.text ?? fishResponse(mood, active?.action ?? 'idle', active?.id ?? idleVariant)
   const speechKey = active ? `reaction:${active.id}` : `idle:${mood}:${idleVariant}`
   // Capture report facts only for this click; ordinary frames cannot rewrite
   // its text or replay its animation. Static reports retain all supplied copy.

@@ -59,7 +59,7 @@ export function ReleaseNotesDialog({ onClose }: ReleaseNotesDialogProps): ReactE
       <style>{RELEASE_NOTES_CSS}</style>
       <div className="u-dialog" role="dialog" aria-modal="true" aria-label={RELEASE_NOTES_TITLE} tabIndex={-1} autoFocus ref={mounted} onKeyDown={keys} data-liangxiang-release-notes="">
         <div className="u-base">
-          <header><h2>梁相 <span>{RELEASE_NOTES_DISPLAY_VERSION}</span></h2><p className="u-caption">香火能攒了<br />梁股开盘了</p><button type="button" className="u-close" aria-label="关闭更新介绍" onClick={onClose}><ReleaseNotesIcon name="close" /></button></header>
+          <header><h2>梁相 <span>{RELEASE_NOTES_DISPLAY_VERSION}</span></h2><p className="u-caption">每天一盘<br />一起定梁</p><button type="button" className="u-close" aria-label="关闭更新介绍" onClick={onClose}><ReleaseNotesIcon name="close" /></button></header>
           <div className="u-scroll" role="region" aria-label="更新亮点、社群和玩法" tabIndex={-1} data-liangxiang-release-notes-scroll="">
             <section className="u-intro">
               <div className="u-hero" aria-hidden="true"><div className="u-wave back" /><div className="u-wave" /><span className="u-ring" /><img className="u-figure" src={LIANGZI_ART.liang_zong} alt="" /><img className="u-fish" src={MAIN_POND_WHALE} alt="" /><img className="u-grass" src={MAIN_POND_GRASS} alt="" /><span className="u-bubble" /></div>
@@ -67,7 +67,16 @@ export function ReleaseNotesDialog({ onClose }: ReleaseNotesDialogProps): ReactE
                 <ul className="u-benefits" data-liangxiang-release-notes-items="">{RELEASE_NOTES_HIGHLIGHTS.map(item => <li key={item.title}><ReleaseNotesIcon name={item.icon} /><p><b>{item.title}</b>　{item.copy}</p></li>)}</ul>
               </div>
             </section>
-            <section className="u-section" data-update-section="rules" tabIndex={-1} aria-label="梁股怎么玩"><h3>猜午夜梁位，涨还是跌。</h3><ol><li><p>选早、午、晚盘，投香火选方向：<b>做多盼涨，做空盼跌。</b></p></li><li><p>封盘一小时后定梁位；<b>午夜收盘，与它比高低。</b></p></li><li><p>赢家拿回本金，再分输方香火；持平、单边或取消，原额退香。</p></li></ol><div className="u-times"><span>早盘 07—11 点</span><span>午盘 12—16 点</span><span>晚盘 17—21 点</span></div><p className="u-note">封盘前可改、可撤；封盘后仍能上香争梁位。<br />香火社区玩法，无现金交易。</p></section>
+            <section className="u-section" data-update-section="rules" tabIndex={-1} aria-label="梁股怎么玩">
+              <h3>今晚的梁位，会涨还是跌？</h3>
+              <ol>
+                <li><p>9点开盘，选<b>做多盼涨，做空盼跌。</b>19点前可以调整投入，也可以撤回。</p></li>
+                <li><p>19点封盘，记下此刻的梁位。之后大家仍能上香，<b>22点看梁位比19点高还是低。</b></p></li>
+                <li><p>猜中拿回本金，按本方份额分香。五倍日盘最多净赚投入的五倍，多出的香火封盘时退回。持平、单边或取消，原香退回。</p></li>
+              </ol>
+              <div className="u-times"><span>9点开盘</span><span>19点定梁</span><span>22点揭晓</span></div>
+              <p className="u-note">点图上的投入标记看梁位，点自己的仓位听大肥鱼报预计返还。<br />香火仅用于社区玩法。</p>
+            </section>
             <section className="u-section" data-update-section="community" tabIndex={-1} aria-label="社群"><h3>众香成势，一起来玩。</h3><QqGroupCard context="release-notes" onEnlarge={enlarge} /></section>
             <section className="u-section" data-update-section="thanks" tabIndex={-1} aria-label="鸣谢"><h3>特别鸣谢</h3><p data-liangxiang-release-notes-thanks="">{RELEASE_NOTES_CONTRIBUTORS.slice(0, 2).join('、')}、<br />{RELEASE_NOTES_CONTRIBUTORS.slice(2).join('、')}</p><p className="u-thanks-line">{RELEASE_NOTES_THANKS_SUFFIX}</p><button type="button" className="u-back" data-target="top" onClick={jump}>回到更新介绍 <ReleaseNotesIcon name="up" /></button></section>
           </div>

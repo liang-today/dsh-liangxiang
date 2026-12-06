@@ -171,7 +171,9 @@ chmod 0750 "$PREFIX"
 NODE_BIN="$(command -v node)"
 sed "s|/usr/bin/node|$NODE_BIN|" "$PREFIX/deploy/liangxiang-backend.service" \
   > /etc/systemd/system/liangxiang-backend.service
-restorecon -RF "$PREFIX" "$DATA_DIR" "$ENV_FILE" /etc/systemd/system/liangxiang-backend.service
+sed "s|/usr/bin/node|$NODE_BIN|" "$PREFIX/deploy/liangxiang-radio.service" \
+  > /etc/systemd/system/liangxiang-radio.service
+restorecon -RF "$PREFIX" "$DATA_DIR" "$ENV_FILE" /etc/systemd/system/liangxiang-backend.service /etc/systemd/system/liangxiang-radio.service
 install -o root -g root -m 0755 "$PREFIX/scripts/liang" /usr/local/bin/liang
 restorecon -F /usr/local/bin/liang
 systemctl daemon-reload
@@ -211,6 +213,15 @@ curl -fsS --max-time 5 "$BASE_URL/history" | node -e '
   console.log(`history archive_version=${history.archive_version} days=${history.days.length} weeks=${history.weeks.length} months=${history.months.length}`)
 '
 BACKEND_VERIFIED=1
+
+# The operator provisions provider credentials only on the primary host.
+if [[ "$DEPLOY_ROLE" == production && -s /etc/liangxiang-radio.env ]]; then
+  systemctl enable liangxiang-radio.service >/dev/null
+  systemctl restart liangxiang-radio.service
+  systemctl is-active --quiet liangxiang-radio.service
+elif [[ "$DEPLOY_ROLE" == production ]]; then
+  echo "Radio selection is not configured: provision /etc/liangxiang-radio.env before opening submissions." >&2
+fi
 
 # Keep the checked-in reverse-proxy contract in the same atomic deployment.
 # This is what makes trusted client-IP forwarding auditable instead of a

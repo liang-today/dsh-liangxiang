@@ -1,7 +1,7 @@
 {
   "name": "dsh-liangxiang",
-  "version": "2.0.1-alpha.14",
-  "description": "梁股开盘了！梁相是DeepSeek Harness插件：对话攒香火，夯拉定梁位；早午晚三盘做多做空，午夜揭晓，在线香火与收益跨日保留。",
+  "version": "2.0.1",
+  "description": "梁相是 DeepSeek Harness 社区插件。对话攒香火，夯拉定梁位。梁股一日一梁，晚十点揭晓。用余香点映六态短片，也能为明天的梁小号投稿。",
   "homepage": "https://liang.today/",
   "icon": "./lib/main-nan.webp",
   "repository": {

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { RELEASE_NOTES_QQ, RELEASE_NOTES_THANKS, RELEASE_NOTES_TITLE, RELEASE_NOTES_VERSION, RELEASE_NOTES_LATEST_SEEN_KEY } from '../../src/client/release-notes.ts'
+import { RELEASE_NOTES_ITEMS, RELEASE_NOTES_QQ, RELEASE_NOTES_THANKS, RELEASE_NOTES_TITLE, RELEASE_NOTES_VERSION, RELEASE_NOTES_LATEST_SEEN_KEY } from '../../src/client/release-notes.ts'
 import { axeSummary, bootInstalledLiangxiang } from './helpers.ts'
 
 test.beforeEach(async ({ page }) => {
@@ -28,8 +28,11 @@ test('an upgrader sees accessible version notes once, starting from the heading'
   const scroll = dialog.locator('[data-liangxiang-release-notes-scroll]')
   await expect.poll(() => scroll.evaluate(element => element.scrollTop)).toBe(0)
   expect(await dialog.evaluate(element => ({ width: element.getBoundingClientRect().width, height: element.getBoundingClientRect().height }))).toEqual({ width: 256, height: 384 })
-  await expect(dialog.locator('.u-slogan')).toHaveText('社区起浪，行情跟上。')
-  await expect(dialog.locator('.u-benefits > li').first()).toHaveText('行情更清楚　三盘香池一起看，重连后走势自动跟上。')
+  await expect(dialog.locator('.u-slogan')).toHaveText('一日一梁，今晚揭晓。')
+  await expect(dialog.locator('.u-benefits > li')).toHaveText([...RELEASE_NOTES_ITEMS])
+  await expect(dialog.locator('.u-benefits > li').first()).toContainText('一日一梁')
+  await expect(dialog.locator('.u-times span')).toHaveText(['9点开盘','19点定梁','22点揭晓'])
+  await expect(dialog).not.toContainText(/三盘香池|早、午、晚盘|午夜收盘/)
   await expect(dialog.locator('nav button')).toHaveText(['梁股怎么玩', '社群', '鸣谢'])
   for (const button of await dialog.locator('nav button').all()) await expect(button).toBeInViewport()
   await dialog.screenshot({ path: test.info().outputPath('update-sheet.png') })

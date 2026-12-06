@@ -4,14 +4,14 @@ import { MAIN_POND_GRASS, MAIN_POND_WHALE } from '../src/client/main-pond-art.ts
 import { findAll, findByAttr, renderDeep, styleOf } from './helpers/render.ts'
 
 describe('main panel decorative pond', () => {
-  it('keeps two bounded plant emitters independent from water geometry and the two whale emitters', () => {
+  it('keeps a bounded eight-slot plant bubble pool independent from water geometry and the two whale emitters', () => {
     for (const stock of [1, 25, 100, 437, 1_000]) {
       const idle = renderDeep(<MainPanelPond remainingIncense={stock} reducedMotion={false} />)
       const active = renderDeep(<MainPanelPond remainingIncense={stock} reducedMotion={false} streamingActive />)
       expect(styleOf(findByAttr(active, 'data-liangxiang-main-pond')[0])).toEqual(styleOf(findByAttr(idle, 'data-liangxiang-main-pond')[0]))
       expect(findByAttr(active, 'data-liangxiang-main-pond')[0]?.props['data-streaming']).toBe(true)
       const emitters = findByAttr(active, 'data-liangxiang-stream-bubble')
-      expect(emitters).toHaveLength(2)
+      expect(emitters).toHaveLength(8)
       expect(emitters.every(node => node.props.hidden)).toBe(true)
     }
     for (const props of [{ remainingIncense: 0 }, { remainingIncense: 100, active: false }]) {
@@ -19,7 +19,7 @@ describe('main panel decorative pond', () => {
       expect(findByAttr(nodes, 'data-liangxiang-stream-ripple')).toHaveLength(0)
     }
     const reduced = renderDeep(<MainPanelPond remainingIncense={25} reducedMotion streamingActive />)
-    expect(findByAttr(reduced, 'data-liangxiang-stream-bubble')).toHaveLength(2)
+    expect(findByAttr(reduced, 'data-liangxiang-stream-bubble')).toHaveLength(8)
     expect(findByAttr(reduced, 'data-liangxiang-main-pond')[0]?.props['data-motion']).toBe(false)
     expect(MAIN_PANEL_POND_CSS).toContain('[data-liangxiang-main-pond][data-available=false]~* [data-liangxiang-stream-activity]')
   })
@@ -28,7 +28,7 @@ describe('main panel decorative pond', () => {
     expect(mainPondGeometry(0)).toEqual({ waterDrop: 128, waterDepth: 0, plantGrowth: 0, fishTop: 102, fishEligible: false })
     expect(mainPondGeometry(500)).toEqual({ waterDrop: 0, waterDepth: 128, plantGrowth: 1, fishTop: 80, fishEligible: true })
     expect(mainPondGeometry(499).waterDepth).toBeLessThan(128)
-    expect(mainPondGeometry(125).waterDepth).toBe(64)
+    expect([10, 100, 200, 300, 400, 500].map(stock => mainPondGeometry(stock).waterDepth)).toEqual([16, 44, 65, 86, 107, 128])
     for (const input of [501, 1_000, Number.MAX_SAFE_INTEGER]) expect(mainPondGeometry(input)).toEqual(mainPondGeometry(500))
     for (const input of [-1, NaN, Infinity, -Infinity]) expect(mainPondGeometry(input)).toEqual(mainPondGeometry(0))
     let previousDepth = 0, previousGrowth = 0

@@ -9,3 +9,6 @@ export function apiErrorDetail(payload: unknown, status: number): { code: string
   }
   return { code: fallback, message: '梁相暂时无法完成请求' }
 }
+
+/** Studio business refusals may carry fixed public copy. Infrastructure errors must not. */
+export class StudioRequestError extends Error {}

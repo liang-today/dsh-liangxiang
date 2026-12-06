@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { MarketCandle } from '../src/shared/market-v1.ts'
 import { MARKET_CANDLE_INTERVAL_MS } from '../src/shared/market-v1.ts'
 import { chartRange } from '../src/client/market/chart-model.ts'
-import { marketBubbleLabel, marketTideGaps, marketTidePath, marketTideSegments, marketVolumeBubbles } from '../src/client/market/tide-model.ts'
+import { marketBubbleLabel, marketTideGaps, marketTidePath, marketTideSampleAt, marketTideSegments, marketVolumeBubbles } from '../src/client/market/tide-model.ts'
 
 const STEP = MARKET_CANDLE_INTERVAL_MS
 function candle(at: number, close: number | null = .5, up = 10, down = 10, volume = 0): MarketCandle {
@@ -102,4 +102,17 @@ describe('community-volume bubbles', () => {
     expect(bubbles.every(b => b.radius <= 14 && Number.isFinite(b.radius))).toBe(true)
     expect(bubbles.reduce((total, b) => total + b.volume, 0n)).toBe(BigInt(count * 500))
   })
+})
+
+it('places inspection at the real time on the same bounded tide curve', () => {
+  const line=[{at:0,ratio:.2},{at:60_000,ratio:.4}]
+  expect(marketTideSampleAt(line,30_000)).toEqual({at:30_000,ratio:.3})
+  expect(marketTideSampleAt(line,-1)).toBeNull();expect(marketTideSampleAt(line,60_001)).toBeNull()
+  expect(marketTideSampleAt([],0)).toBeNull()
+  const peak=[...line,{at:120_000,ratio:.1}]
+  for(let at=0;at<=120_000;at+=1000){
+    const p=marketTideSampleAt(peak,at)!
+    expect(p.at).toBe(at);expect(p.ratio).toBeGreaterThanOrEqual(at<60_000?.2:.1);expect(p.ratio).toBeLessThanOrEqual(.4)
+  }
+  expect(marketTideSampleAt([{at:1,ratio:.2},{at:1,ratio:.3}],1)?.ratio).toBe(.3)
 })

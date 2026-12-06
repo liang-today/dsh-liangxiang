@@ -17,6 +17,45 @@ test.beforeEach(async ({ page }) => {
   await bootInstalledLiangxiang(page)
 })
 
+test('calendar and utility close targets work across their full squares and preserve input-specific focus', async ({ page }) => {
+  const panel = await openPanel(page), entry = panel.locator('[data-liangxiang-liangci-entry]')
+  const overflow = await page.evaluate(() => document.body.style.overflow)
+  for (const corner of [false, true]) {
+    await entry.click()
+    const calendar = page.locator(liangciSelector), close = calendar.getByRole('button', { name: '关闭梁祠', exact: true })
+    await expect(calendar).toBeVisible()
+    const bounds = await close.boundingBox()
+    if (!bounds) throw new Error('calendar close target missing')
+    expect(Math.abs(bounds.width - 28)).toBeLessThan(.6)
+    expect(Math.abs(bounds.height - 28)).toBeLessThan(.6)
+    expect(await calendar.evaluate(element => {
+      const button=element.querySelector('[data-liangci-close]')!.getBoundingClientRect()
+      return [...element.querySelectorAll('[data-liangci-header] > div')].every(item=>{const box=item.getBoundingClientRect();return Math.min(button.right,box.right)-Math.max(button.left,box.left)<1||Math.min(button.bottom,box.bottom)-Math.max(button.top,box.top)<1})
+    })).toBe(true)
+    await close.click(corner ? { position: { x: 2, y: 2 } } : {})
+    await expect(calendar).toBeHidden()
+    await expect(panel).toBeVisible()
+    await expect(entry).not.toBeFocused()
+    await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe(overflow)
+  }
+  await entry.focus(); await entry.press('Enter')
+  const close = page.locator(liangciSelector).getByRole('button', { name: '关闭梁祠', exact: true })
+  await close.focus(); await close.press('Enter')
+  await expect(page.locator(liangciSelector)).toBeHidden()
+  await expect(entry).toBeFocused()
+  const desk = panel.locator('[data-liangxiang-utility-trigger]')
+  await desk.click()
+  const utility = panel.locator('[data-liangxiang-utility-drawer]'), utilityClose = utility.getByRole('button', { name: '关闭案牍', exact: true })
+  await expect(utilityClose).toBeVisible()
+  expect(await utility.evaluate(element=>{
+    const close=element.querySelector('[data-liangxiang-utility-close]')!.getBoundingClientRect(),outer=element.getBoundingClientRect()
+    return Math.abs(close.width-20)<.6&&Math.abs(close.height-20)<.6&&[...element.querySelectorAll('[data-liangxiang-utility-action]')].every(item=>{const box=item.getBoundingClientRect();return box.top>=close.bottom&&box.bottom<=outer.bottom})
+  })).toBe(true)
+  await utilityClose.click({ position: { x: 2, y: 2 } })
+  await expect(utility).toBeHidden()
+  await expect(panel).toBeVisible()
+})
+
 test('packed install exposes the frozen four-region panel and exactly two vote actions', async ({ page }) => {
   const badge = page.locator(badgeSelector)
   await badge.focus()
@@ -74,21 +113,27 @@ test('梁小号 stays visible without a clickable explanation or keyboard stop',
   expect(await epithet.getAttribute('data-open')).toBeNull()
 })
 
-test('next-incense stays passive without a model tooltip while exact Host amounts remain readable', async ({ page }) => {
+test('personal flanks stay symmetric and passive while ring keeps exact next-incense progress', async ({ page }) => {
   const panel = await openPanel(page)
   const response = await page.request.get('/liangxiang/api/state')
   expect(response.ok()).toBe(true)
   const wire = parseWireState(await response.json())
   expect(wire.incenseWeightPolicy).toEqual(DEFAULT_INCENSE_WEIGHT_POLICY)
-  const next = panel.locator('[data-liangxiang-personal="next-incense"]')
-  expect(await next.getAttribute('tabindex')).toBeNull()
-  const exact = wireToViewState(wire, 'live').personal.tokensToNextIncense.toLocaleString('zh-CN')
-  await expect(next).toHaveAttribute('aria-label', `下一炷 ${exact} 当量`)
-  expect(await next.locator('[data-liangxiang-compact="next-incense"]').getAttribute('title')).toBeNull()
-  await next.hover()
+  const personal = wireToViewState(wire, 'live').personal
+  const available = panel.locator('[data-liangxiang-personal="available"]')
+  expect(await available.getAttribute('tabindex')).toBeNull()
+  await expect(available.locator('[data-liangxiang-personal-caption]')).toHaveAttribute('aria-label', `个人余香${personal.remainingIncense.toLocaleString('zh-CN')}炷`)
+  await expect(panel.locator('[data-caption-label]')).toHaveText(['个人余香', '今日凝香'])
+  const earned = panel.locator('[data-liangxiang-personal="incense"]')
+  expect((await available.boundingBox())!.x).toBeLessThan((await earned.boundingBox())!.x)
+  await expect(panel.locator('[data-liangxiang-personal="next-incense"]')).toHaveCount(0)
+  for (const button of await panel.locator('[data-liangxiang-vote]').all()) {
+    expect(await button.getAttribute('title')).toBeNull()
+    expect(await button.getAttribute('aria-description')).toBeTruthy()
+    await button.hover()
+  }
   await expect(panel.locator('[data-liangxiang-weight-hint]')).toHaveCount(0)
-  await expect(panel.getByRole('table', { name: '凝香规则' })).toHaveCount(0)
-  await expect(panel).toContainText(`距下一炷还差 ${exact} 当量`)
+  await expect(panel).toContainText(`距下一炷还差 ${personal.tokensToNextIncense.toLocaleString('zh-CN')} 当量`)
 })
 
 test('fresh default dock sits just above the visible DSH footer control', async ({ page }, testInfo) => {

@@ -52,7 +52,7 @@ export default defineConfig([
     // Standalone localhost backend process (node:http + node:sqlite). NOT part
     // of the installable DSH bundle: the plugin talks to it over HTTP.
     name: `${PACKAGE_ID}/backend`,
-    entry: { backend: 'src/backend/main.ts', 'backend-cli': 'src/backend/cli.ts', 'rehearsal-backend': 'src/backend/rehearsal.ts', 'rehearsal-runner': 'scripts/rehearse-market.ts', 'rehearsal-activity': 'scripts/rehearse-market-activity.ts' },
+    entry: { backend: 'src/backend/main.ts', 'backend-cli': 'src/backend/cli.ts', 'radio-review': 'src/backend/radio-review.ts', 'radio-worker': 'src/backend/radio-worker.ts', 'rehearsal-backend': 'src/backend/rehearsal.ts', 'rehearsal-runner': 'scripts/rehearse-market.ts', 'rehearsal-activity': 'scripts/rehearse-market-activity.ts' },
     outDir: 'lib',
     format: ['esm'],
     platform: 'node',

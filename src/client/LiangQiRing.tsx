@@ -28,6 +28,8 @@ export interface LiangQiRingProps {
   streamingActive?: boolean
   /** Overrides `personal.liangQiFill` for the throttle (油门) animation only. */
   fillOverride?: number
+  /** First online bootstrap has not confirmed the earning threshold yet. */
+  progressKnown?: boolean
   /** Pinned to the ring's bottom edge; the panel passes the 梁位 value. */
   footer?: ReactNode
   /** The LiangAvatar sits in the ring center. */
@@ -134,6 +136,7 @@ export function LiangQiRing({
   condensedIncense,
   streamingActive = false,
   fillOverride,
+  progressKnown = true,
   footer,
   children,
 }: LiangQiRingProps): ReactElement {
@@ -171,7 +174,7 @@ export function LiangQiRing({
     justifyContent: 'center',
   }
 
-  const ringLabel = `香火环：剩余香火 ${personal.remainingIncense} 炷，距下一炷还差 ${personal.tokensToNextIncense.toLocaleString('zh-CN')} 当量`
+  const ringLabel = `香火环：剩余香火 ${personal.remainingIncense} 炷，${progressKnown ? `距下一炷还差 ${personal.tokensToNextIncense.toLocaleString('zh-CN')} 当量` : '下一炷进度等待社区连接后确认'}`
 
   return (
     <div style={wrapStyle} data-liangxiang-ring="" data-remaining={personal.remainingIncense} data-fill={fill.toFixed(4)}>

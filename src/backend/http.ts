@@ -1,3 +1,7 @@
+import { StudioRequestError } from '../shared/api-error.ts'
+import { THEATER_CATALOG_HEADER, THEATER_PRICING_HEADER } from '../shared/theater.ts'
+import { MARKET_SINGLE_RULE_VERSION } from '../domain/market.ts'
+import { DAILY_VOTE_FULL } from '../shared/incense-quota.ts'
 import { OversizedBodyError, readBoundedBody } from '../shared/node-http-body.ts'
 /**
  * `/v1` HTTP surface over node:http.
@@ -24,10 +28,10 @@ import { OversizedBodyError, readBoundedBody } from '../shared/node-http-body.ts
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { isIP } from 'node:net'
 import { randomUUID } from 'node:crypto'
-import { MARKET_CANDLE_INTERVAL_MS, parseMarketCandleInterval, parseMarketPositionRequest, type MarketStreamEvent, type MarketState } from '../shared/market-v1.ts'
+import { MARKET_SCHEDULE_HEADER, marketForClient, marketHistoryForClient, MARKET_CANDLE_INTERVAL_MS, parseMarketCandleInterval, parseMarketPositionRequest, type MarketStreamEvent, type MarketState } from '../shared/market-v1.ts'
 import { legacyLiangziView, legacyLiangziHistory } from './liangzi-compat.ts'
 import { LegacyWalletUpgradeRequiredError, WALLET_MIN_CLIENT_VERSION, legacyWalletView } from './legacy-wallet.ts'
-import { LIANGZI_POLICY_VERSION } from '../domain/index.ts'
+import { LIANGZI_POLICY_VERSION, VOTE_COUNT_MAX } from '../domain/index.ts'
 import { formatLiangPosition } from '../domain/index.ts'
 import { PLUGIN_VERSION, SERVER_BUILD } from '../shared/index.ts'
 import { WireError } from '../shared/wire.ts'
@@ -45,6 +49,7 @@ import {
   parseV1AdmissionClaimRequest,
   parseV1TokenClaimRequest,
   parseV1VoteRequest,
+  type V1PersonalState,
   type V1ErrorBody,
   type V1ErrorCode,
 } from '../shared/backend-v1.ts'
@@ -58,6 +63,8 @@ import type { BackendStore } from './store.ts'
 const MAX_BODY_BYTES = 4096
 const EXPECTED_EVENT_SAMPLE_MS = 60_000
 export interface BackendHttpOptions {
+  theater?: Pick<import('./theater.ts').TheaterBoxOffice, 'community' | 'state' | 'order' | 'broadcast' | 'forClient'>
+  theaterPractices?: {id:string; label:string; desk:NonNullable<BackendHttpOptions['theater']>}[]
   service: LiangxiangBackendService
   store: BackendStore
   /** Per-installation vote requests per minute; 0 disables the limit. */
@@ -98,7 +105,8 @@ function writeError(res: ServerResponse, status: number, code: V1ErrorCode, mess
 
 
 /** HTTP status for a rejected-but-valid vote outcome. */
-function statusForRejection(reason: string): number {
+function statusForRejection(reason: string, message: string): number {
+  if (reason === 'invalid_intent' && message === DAILY_VOTE_FULL) return 409
   if (reason === 'idempotency_conflict') return 409
   if (reason === 'insufficient_incense') return 409
   if (reason === 'stale_case' || reason === 'case_not_active') return 409
@@ -173,6 +181,12 @@ export function createBackendHttpApi(options: BackendHttpOptions): BackendHttpAp
   const log = options.log ?? ((message: string) => console.log(message))
   const voteRateLimitMaxKeys = options.voteRateLimitMaxKeys ?? DEFAULT_VOTE_RATE_LIMIT_MAX_KEYS
   const voteLimiter = new VoteRateLimiter(voteRateLimitPerMinute, voteRateLimitMaxKeys)
+  function attachVoteBudget(personal: V1PersonalState, installation: string): void {
+    if (personal.quota === undefined) return
+    const now = options.voteClock?.now() ?? Date.now()
+    personal.quota.vote_available_now = Math.min(VOTE_COUNT_MAX,
+      voteLimiter.peek(installation, now, store.lastAcceptedVoteAt(installation)))
+  }
   const marketLimiter = new VoteRateLimiter(60, voteRateLimitMaxKeys)
   const identityLimiter = new IdentityRateLimiter()
   const publicReadLimiter = new VoteRateLimiter(120, 4096)
@@ -180,6 +194,7 @@ export function createBackendHttpApi(options: BackendHttpOptions): BackendHttpAp
   const expectedEvents = new ExpectedEventSampler(log)
   const epoch = randomUUID()
   interface Stream {
+    supportsSingle: boolean
     installation: string
     res: ServerResponse
     revision: number
@@ -239,14 +254,16 @@ export function createBackendHttpApi(options: BackendHttpOptions): BackendHttpAp
         event.snapshot = frame.snapshot
         if (frame.candle !== undefined) { event.candle = frame.candle; event.candle_interval_ms = MARKET_CANDLE_INTERVAL_MS }
       }
-      if (stream.personal !== personal) event.market_state = initial ?? frame.state(stream.installation, stream.state)
+      if (stream.personal !== personal) {
+        stream.state = initial ?? frame.state(stream.installation, stream.state)
+        event.market_state = marketForClient(stream.state, stream.supportsSingle)
+      }
       if (event.snapshot !== undefined || event.market_state !== undefined) {
         const text = `id: ${epoch}:${event.revision}\nevent: state\ndata: ${JSON.stringify(event)}\n\n`
         if (!stream.res.write(text)) stream.blockedAt = now
         stream.revision = event.revision
         stream.global = frame.global
         stream.personal = `${frame.marketVersion}:${event.market_state?.wallet.version ?? walletVersion}`
-        if (event.market_state !== undefined) stream.state = event.market_state
         stream.heartbeat = now
       } else if (now - stream.heartbeat >= 25_000) {
         if (!stream.res.write(': heartbeat\n\n')) stream.blockedAt = now
@@ -430,6 +447,11 @@ export function createBackendHttpApi(options: BackendHttpOptions): BackendHttpAp
       [`${BACKEND_API_PREFIX}/market/candles`]: 'GET',
       [`${BACKEND_API_PREFIX}/market/history`]: 'GET',
       [`${BACKEND_API_PREFIX}/events`]: 'GET',
+    }
+    if (options.theater) {
+      routes[BACKEND_API_PREFIX + '/theater'] = 'GET'
+      routes[BACKEND_API_PREFIX + '/theater/order'] = 'POST'
+      routes[BACKEND_API_PREFIX + '/theater/radio'] = 'POST'
     }
     const expected = routes[path]
     if (expected === undefined) {
@@ -663,6 +685,31 @@ export function createBackendHttpApi(options: BackendHttpOptions): BackendHttpAp
       return
     }
 
+    if (options.theater && (path === BACKEND_API_PREFIX + '/theater' || path === BACKEND_API_PREFIX + '/theater/order' || path === BACKEND_API_PREFIX + '/theater/radio')) {
+      const practice = url.searchParams.get('practice')
+      const practiceWallets = options.theater?.community ? undefined : options.theaterPractices
+      const desk = practice === null ? options.theater : practiceWallets?.find(p=>p.id===practice)?.desk
+      if (!desk || [...url.searchParams].length !== (practice === null ? 0 : 1)) {writeError(res,400,'invalid_request','请重新打开点映与请愿。');return}
+      try {
+        const modern = headerValue(req, THEATER_CATALOG_HEADER) === '1'
+        const pricing = headerValue(req, THEATER_PRICING_HEADER) === '1'
+        if (desk.community && (!modern || !pricing || headerValue(req,WALLET_CAPABILITY_HEADER)!==WALLET_CAPABILITY_VERSION)) {
+          writeValidationError(res,new LegacyWalletUpgradeRequiredError())
+          return
+        }
+        const now = options.voteClock?.now() ?? Date.now()
+        const wallet = method === 'GET' ? desk.state(installationId,now)
+          : path.endsWith('/radio') ? desk.broadcast(installationId,JSON.parse(rawBody),now) : desk.order(installationId, JSON.parse(rawBody) as unknown, now, !modern)
+        const result = desk.forClient(wallet, modern, pricing)
+        if (pricing && practiceWallets) result.practices = practiceWallets.map(({id,label})=>({id,label}))
+        writeJson(res, 200, result)
+      } catch (error) {
+        if (error instanceof StudioRequestError) writeError(res, 409, 'invalid_request', error.message)
+        else if (error instanceof SyntaxError) writeError(res, 400, 'invalid_request', '请重新确认请求。')
+        else writeError(res, 503, 'internal_error', '暂时无法处理，请稍后再试。')
+      }
+      return
+    }
     if ((path === `${BACKEND_API_PREFIX}/events` || path.startsWith(`${BACKEND_API_PREFIX}/market/`)
       || path === `${BACKEND_API_PREFIX}/market`)
       && headerValue(req, WALLET_CAPABILITY_HEADER) !== WALLET_CAPABILITY_VERSION) {
@@ -673,6 +720,7 @@ export function createBackendHttpApi(options: BackendHttpOptions): BackendHttpAp
     if (path === `${BACKEND_API_PREFIX}/bootstrap`) {
       try {
         const response = service.bootstrap(installationId, undefined, headerValue(req, WALLET_CAPABILITY_HEADER) === WALLET_CAPABILITY_VERSION)
+        attachVoteBudget(response.authoritative_personal_state, installationId)
         const bootstrap = headerValue(req, WALLET_CAPABILITY_HEADER) === WALLET_CAPABILITY_VERSION ? response : legacyWalletView(response)
         writeJson(res, 200, headerValue(req, LIANGZI_POLICY_HEADER) === LIANGZI_POLICY_VERSION ? bootstrap : legacyLiangziView(bootstrap))
       } catch (error) { writeValidationError(res, error) }
@@ -682,6 +730,7 @@ export function createBackendHttpApi(options: BackendHttpOptions): BackendHttpAp
     if (path === `${BACKEND_API_PREFIX}/me/daily-state`) {
       try {
         const response = service.dailyState(installationId, undefined, headerValue(req, WALLET_CAPABILITY_HEADER) === WALLET_CAPABILITY_VERSION)
+        attachVoteBudget(response.authoritative_personal_state, installationId)
         writeJson(res, 200, headerValue(req, WALLET_CAPABILITY_HEADER) === WALLET_CAPABILITY_VERSION ? response : legacyWalletView(response))
       } catch (error) { writeValidationError(res, error) }
       return
@@ -700,7 +749,7 @@ export function createBackendHttpApi(options: BackendHttpOptions): BackendHttpAp
       res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8',
         'cache-control': 'no-cache, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' })
       res.flushHeaders()
-      const stream: Stream = { installation: installationId, res, revision: 0, global: '', personal: '', heartbeat: Date.now(), blockedAt: null }
+      const stream: Stream = { supportsSingle: headerValue(req, MARKET_SCHEDULE_HEADER) === MARKET_SINGLE_RULE_VERSION, installation: installationId, res, revision: 0, global: '', personal: '', heartbeat: Date.now(), blockedAt: null }
       streams.add(stream)
       res.once('close', () => closeStream(stream))
       res.on('drain', () => { stream.blockedAt = null })
@@ -720,7 +769,7 @@ export function createBackendHttpApi(options: BackendHttpOptions): BackendHttpAp
         writeError(res, 400, 'invalid_request', 'market state does not accept query parameters')
         return
       }
-      writeJson(res, 200, service.marketState(installationId))
+      writeJson(res, 200, marketForClient(service.marketState(installationId), headerValue(req, MARKET_SCHEDULE_HEADER) === MARKET_SINGLE_RULE_VERSION))
       return
     }
     if (path === `${BACKEND_API_PREFIX}/market/history` || path === `${BACKEND_API_PREFIX}/market/candles`) {
@@ -734,7 +783,8 @@ export function createBackendHttpApi(options: BackendHttpOptions): BackendHttpAp
         const cursor = url.searchParams.get('cursor') ?? undefined
         const limit = limitRaw === null ? undefined : Number(limitRaw)
         if (url.searchParams.has('interval_ms') && !/^(60000|300000)$/.test(url.searchParams.get('interval_ms')!)) throw new WireError('interval_ms', 'unsupported candle interval')
-        if (path.endsWith('/history')) writeJson(res, 200, service.marketHistory(installationId, cursor, limit))
+        if (path.endsWith('/history')) writeJson(res, 200, marketHistoryForClient(service.marketHistory(installationId, cursor, limit),
+          headerValue(req, MARKET_SCHEDULE_HEADER) === MARKET_SINGLE_RULE_VERSION))
         else writeJson(res, 200, service.marketCandles({
           ...(cursor === undefined ? {} : { cursor }), ...(limit === undefined ? {} : { limit }),
           ...(url.searchParams.has('case_id') ? { caseId: url.searchParams.get('case_id')! } : {}),
@@ -771,7 +821,9 @@ export function createBackendHttpApi(options: BackendHttpOptions): BackendHttpAp
           }
           marketLimiter.consume(installationId, 1, Date.now(), null)
         }
-        writeJson(res, 200, service.setMarketPosition(installationId, intent))
+        const supportsSingle = headerValue(req, MARKET_SCHEDULE_HEADER) === MARKET_SINGLE_RULE_VERSION
+        const result = service.setMarketPosition(installationId, intent, undefined, supportsSingle)
+        writeJson(res, 200, { ...result, state: marketForClient(result.state, supportsSingle) })
       }
       catch (error) { writeValidationError(res, error) }
       return
@@ -785,6 +837,7 @@ export function createBackendHttpApi(options: BackendHttpOptions): BackendHttpAp
           ? 0
           : Math.floor(prior.claimed_effective_tokens / prior.token_per_incense)
         const response = service.applyTokenClaim(installationId, claim, undefined, headerValue(req, WALLET_CAPABILITY_HEADER) === WALLET_CAPABILITY_VERSION)
+        attachVoteBudget(response.authoritative_personal_state, installationId)
         writeJson(res, 200, headerValue(req, WALLET_CAPABILITY_HEADER) === WALLET_CAPABILITY_VERSION ? response : legacyWalletView(response))
         const earned = response.authoritative_personal_state.earned_incense
         const have = response.authoritative_personal_state.claimed_effective_tokens
@@ -835,6 +888,7 @@ export function createBackendHttpApi(options: BackendHttpOptions): BackendHttpAp
           const message = decision.reason === 'active_key_capacity'
             ? 'server vote limiter is at active-key capacity; retry later'
             : 'too many vote requests; slow down'
+          res.setHeader('retry-after', String(Math.max(1, Math.ceil(decision.retryAfterMs / 1000))))
           writeError(res, 429, 'vote_rate_limited', message)
           expectedEvents.record(
             `vote_rate_limited_${decision.reason ?? 'unknown'}`,
@@ -856,7 +910,8 @@ export function createBackendHttpApi(options: BackendHttpOptions): BackendHttpAp
         // branch and remain available even while the live bucket is empty.
         voteLimiter.consume(installationId, 1, limiterNow, lastVoteAt)
       }
-      const status = response.result.status === 'accepted' ? 200 : statusForRejection(response.result.reason)
+      const status = response.result.status === 'accepted' ? 200 : statusForRejection(response.result.reason, response.result.message)
+      attachVoteBudget(response.authoritative_personal_state, installationId)
       const view = headerValue(req, WALLET_CAPABILITY_HEADER) === WALLET_CAPABILITY_VERSION ? response : legacyWalletView(response)
       writeJson(res, status, headerValue(req, LIANGZI_POLICY_HEADER) === LIANGZI_POLICY_VERSION ? view : legacyLiangziView(view))
       const direction = intent.vote_type === 'up' ? '夯' : '拉'

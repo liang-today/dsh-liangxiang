@@ -1,3 +1,4 @@
+import { parseIncenseQuota, type IncenseQuota } from './incense-quota.ts'
 /**
  * Host <-> Client wire contracts. The wire carries RAW counts only; both
  * sides derive ratios / Liangzi state / LiangQi progress through the domain
@@ -24,7 +25,7 @@ import {
   type VoteType,
 } from '../domain/index.ts'
 
-import { parseTimedIncenseLedger, type TimedIncenseLedger } from './day-end.ts'
+import { parseIncenseSchedule, parseTimedIncenseLedger, type DayEndPreferences, type TimedIncenseLedger } from './day-end.ts'
 import { parseMarketWallet, type MarketWallet } from './market-v1.ts'
 
 export const WIRE_SCHEMA_VERSION = 1
@@ -50,7 +51,7 @@ export type AuthorityMode = (typeof AUTHORITY_MODES)[number]
 
 /** Host-owned manual configuration; never inferred from network reachability. */
 export type HostAuthorityPreference = 'online' | 'local'
-export interface WireDayEnd { enabled: boolean, voteType: 'up' | 'down', available: boolean }
+export interface WireDayEnd extends DayEndPreferences { available: boolean }
 
 export function isAuthorityMode(value: unknown): value is AuthorityMode {
   return typeof value === 'string' && (AUTHORITY_MODES as readonly string[]).includes(value)
@@ -73,6 +74,7 @@ export interface WireGlobalCounts {
 
 /** Raw personal accounting (LiangQi progress derived via the domain fold). */
 export interface WirePersonalCounts {
+  quota?: IncenseQuota
   /** Explicit cumulative authority; absence retains the legacy daily contract. */
   wallet?: MarketWallet
   earnedIncenseToday?: number
@@ -270,6 +272,7 @@ export function parseWireState(raw: unknown): LiangxiangWireState {
     throw new WireError(globalField('uniqueVoters'), 'uniqueVoters exceeds total votes')
   }
   const personal: WirePersonalCounts = {
+    ...(personalRecord.quota === undefined ? {} : { quota: parseIncenseQuota(personalRecord.quota) }),
     ...(personalRecord.wallet === undefined ? {} : { wallet: parseMarketWallet(personalRecord.wallet) }),
     ...(personalRecord.earnedIncenseToday === undefined ? {} : {
       earnedIncenseToday: requireCount(personalRecord.earnedIncenseToday, personalField('earnedIncenseToday')),
@@ -438,5 +441,6 @@ function parseLiangziVersion(raw: unknown): string {
 function parseWireDayEnd(raw: unknown): WireDayEnd {
   const r = asRecord(raw, 'state.dayEnd')
   if (r.voteType !== 'up' && r.voteType !== 'down') throw new WireError('state.dayEnd.voteType', 'must be up/down')
-  return { enabled: requireBoolean(r.enabled, 'state.dayEnd.enabled'), voteType: r.voteType, available: requireBoolean(r.available, 'state.dayEnd.available') }
+  return { enabled: requireBoolean(r.enabled, 'state.dayEnd.enabled'), voteType: r.voteType, available: requireBoolean(r.available, 'state.dayEnd.available'),
+    ...(r.schedule === undefined ? {} : { schedule: parseIncenseSchedule(r.schedule) }) }
 }

@@ -2,7 +2,7 @@
 
 ## 先看清适用范围
 
-梁相当前源码版本 v2.0.1-alpha.14（未发布修复候选；公开版仍为2.0.0）；社区权威模式仍是
+梁相当前源码版本 v2.0.1（全量候选，公开插件仍为 2.0.0）；社区权威模式仍是
 `DEV_STAGING_ONLY`。默认后端只
 监听 `127.0.0.1`；社区节点只通过 Caddy 在 `https://api.liang.today` 提供
 HTTPS，并使用短期入梁券、Ed25519 安装签名、请求体上限、硬容量限流和
@@ -16,6 +16,8 @@ SQLite 事务保护。旧共享准入口令通道已经删除。以上控制都�
 - 直接提交一个很大的 `claimed_effective_tokens` 就能拿到香火（Token 声明不可验证）。
 
 它们写在 [`docs/101-threat-model.md`](docs/101-threat-model.md) 的 T11–T13 与 [`docs/102-known-limitations.md`](docs/102-known-limitations.md)。请不要为它们提交报告——它们的解除依赖 DSH 上游提供可验证身份/用量。
+
+票房以同一份社区钱包核价，出票、预留、释放和播出扣香使用 SQLite 事务。投稿内容用于审稿，入选后按原文播出。稿件由谁处理、哪些内容会公开，见[隐私说明](docs/PRIVACY.md)。
 
 ## 什么算漏洞
 

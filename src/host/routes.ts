@@ -1,4 +1,7 @@
-import { apiErrorDetail } from '../shared/api-error.ts'
+import { parseRadioCommand } from '../shared/studio-radio.ts'
+import { parseTheaterOrder, LEGACY_PROGRAMS } from '../shared/theater.ts'
+import { theaterMedia } from './theater-media.ts'
+import { apiErrorDetail, StudioRequestError } from '../shared/api-error.ts'
 import { ModeUnavailableError } from './mode-error.ts'
 import { OversizedBodyError, readBoundedBody } from '../shared/node-http-body.ts'
 /**
@@ -310,6 +313,10 @@ export function createLiangxiangApi(
       '/liangxiang/api/vote-activity': 'POST',
       '/liangxiang/api/local/cycle-case': 'POST',
       '/liangxiang/api/dev/credit': 'POST',
+      '/liangxiang/api/theater': 'GET',
+      '/liangxiang/api/theater/order': 'POST',
+      '/liangxiang/api/theater/radio': 'POST',
+      '/liangxiang/api/theater/media': 'GET',
       '/liangxiang/api/market': 'GET',
       '/liangxiang/api/market/events': 'GET',
       '/liangxiang/api/market/position': 'POST',
@@ -328,6 +335,48 @@ export function createLiangxiangApi(
     }
     if (req.method !== expected) {
       writeJson(res, 405, { error: `method ${String(req.method)} not allowed` })
+      return
+    }
+    if (pathname === '/liangxiang/api/theater/media') {
+      const owner = service.marketCacheScope?.()
+      const id = url.searchParams.get('id'), version = url.searchParams.get('version')
+      const practice = url.searchParams.get('practice') ?? undefined
+      if (!id || [...url.searchParams].length !== (version === null ? 1 : 2) + (practice ? 1 : 0) ||
+          (practice !== undefined && !/^[a-z0-9-]{1,32}$/.test(practice)) ||
+          (version !== null && !/^[a-f0-9]{64}$/.test(version))) { writeJson(res, 400, {error:'无此节目。'}); return }
+      try {
+        // Old Hosts and clients address only the two original films by ID. New clients always pin exact bytes.
+        const wallet = version === null ? undefined : await service.theater?.(undefined,practice)
+        const films = wallet?.catalog ? [...wallet.catalog.programs, ...(wallet.editions ?? [])] : LEGACY_PROGRAMS
+        const program = films.find(p => p.id === id && (version === null || version === p.sha256))
+        if (!program) { writeJson(res, 404, {error:'本版节目暂不可用。'}); return }
+        const media = await theaterMedia(program)
+        if (owner !== service.marketCacheScope?.() || options.isAuthorityModeChanging?.()) { writeJson(res, 409, {error:'身份已切换，请重新打开放映台。'}); return }
+        res.writeHead(200, { 'content-type':'video/mp4', 'content-length':media.byteLength, 'cache-control':'private, no-cache', 'x-content-type-options':'nosniff' })
+        res.end(media)
+      } catch { writeJson(res, 503, {error:'节目暂时无法下载，请重试。'}) }
+      return
+    }
+    if (pathname === '/liangxiang/api/theater' || pathname === '/liangxiang/api/theater/order' || pathname === '/liangxiang/api/theater/radio') {
+      if (!service.theater || options.isAuthorityModeChanging?.()) { writeJson(res, 503, {error:'香火钱包尚未就绪。'}); return }
+      const practice = url.searchParams.get('practice') ?? undefined
+      if (url.search && (!practice || [...url.searchParams].length !== 1 || !/^[a-z0-9-]{1,32}$/.test(practice))) { writeJson(res, 400, {error:'无效的放映台请求。'}); return }
+      if (req.method === 'POST' && (!req.headers['content-type']?.startsWith('application/json') || req.headers['x-liangxiang-theater'] !== (pathname.endsWith('/radio') ? 'radio' : 'order'))) {
+        writeJson(res, 415, {error:'请在放映台确认操作。'}); return
+      }
+      const owner = service.marketCacheScope?.()
+      try {
+        const parse = pathname.endsWith('/radio') ? parseRadioCommand : parseTheaterOrder
+        const order = req.method === 'POST' ? parse(JSON.parse(await readBoundedBody(req, MAX_VOTE_BODY_BYTES))) : undefined
+        const wallet = await service.theater(order,practice)
+        if (owner !== service.marketCacheScope?.()) { writeJson(res, 409, {error:'身份已切换，请重新打开放映台。'}); return }
+        writeJson(res, 200, wallet)
+      } catch (error) {
+        if (error instanceof StudioRequestError) writeJson(res, 400, {error:error.message})
+        else if (error instanceof SyntaxError) writeJson(res, 400, {error:'请重新确认请求。'})
+        else if (error instanceof OversizedBodyError) writeJson(res, 413, {error:'提交内容过长。'})
+        else writeJson(res, error instanceof BackendClientError ? error.status ?? 502 : 503, {error:'暂时无法处理，请稍后再试。'})
+      }
       return
     }
     if (pathname === '/liangxiang/api/market/art.webp') {
@@ -434,8 +483,8 @@ export function createLiangxiangApi(
           res.setHeader('connection', 'close')
           writeJson(res, 413, { error: 'market body is too large' })
         } else if (error instanceof BackendClientError) {
-          writeJson(res, error.status ?? 502, { error: { code: error.code ?? 'market_unavailable', message: error.message } })
-        } else writeJson(res, 400, { error: error instanceof Error ? error.message : 'invalid market request' })
+          writeJson(res, error.status ?? 502, { error: { code: error.code ?? 'market_unavailable', message: '暂时无法获取行情或确认仓位，请稍后核对。' } })
+        } else writeJson(res, 400, { error: '请重新确认行情或仓位请求。' })
       }
       return
     }
@@ -454,7 +503,7 @@ export function createLiangxiangApi(
         }
         writeJson(res, 200, await service.history(afterVersion))
       } catch (error) {
-        writeJson(res, error instanceof WireError ? 400 : 503, { error: error instanceof Error ? error.message : '档案暂时无法更新' })
+        writeJson(res, error instanceof WireError ? 400 : 503, { error: error instanceof WireError ? '档案查询条件无效。' : '档案暂时无法更新。' })
       }
       return
     }
@@ -487,7 +536,7 @@ export function createLiangxiangApi(
       try {
         const raw: unknown = JSON.parse(await readBoundedBody(req, MAX_VOTE_BODY_BYTES))
         const preferences = parseDayEndPreferences(raw)
-        if (Object.keys(raw as object).some(k => k !== 'enabled' && k !== 'voteType')) throw new Error('unknown day-end setting')
+        if (Object.keys(raw as object).some(k => k !== 'enabled' && k !== 'voteType' && k !== 'schedule')) throw new Error('unknown day-end setting')
         await options.setDayEndPreferences(preferences)
         writeJson(res, 200, service.getWireState())
       } catch (error) {
@@ -520,9 +569,8 @@ export function createLiangxiangApi(
           writeJson(res, 413, { error: `authority-mode body exceeds ${MAX_VOTE_BODY_BYTES} bytes` })
           return
         }
-        const message = error instanceof Error ? error.message : String(error)
         const status = error instanceof ModeUnavailableError ? 503 : 400
-        writeJson(res, status, { error: `authority-mode request failed: ${message}` })
+        writeJson(res, status, { error: '模式切换未完成，请重新确认。' })
         return
       }
       writeJson(res, 200, service.getWireState())

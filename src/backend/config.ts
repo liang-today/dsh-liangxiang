@@ -6,7 +6,7 @@
  * asking for it is a hard boot failure rather than a silent downgrade — that is
  * the guard that keeps a staging deployment from being relabelled as verified.
  */
-import { DEFAULT_TOKEN_PER_INCENSE, DEFAULT_INCENSE_WEIGHT_POLICY, type IncenseWeightPolicy } from '../domain/index.ts'
+import { DEFAULT_TOKEN_PER_INCENSE, DEFAULT_INCENSE_WEIGHT_POLICY, isBusinessDate, type IncenseWeightPolicy } from '../domain/index.ts'
 import { AUTHORITY_MODES, type BackendAuthorityMode } from '../shared/backend-v1.ts'
 import { DEFAULT_BUSINESS_TIMEZONE } from '../shared/business-date.ts'
 import { DEFAULT_CASE_TITLE, STARTER_INCENSE_COUNT } from '../shared/index.ts'
@@ -58,6 +58,8 @@ export const DEFAULT_ADMISSION_INVENTORY_TARGET = 1000
 export const DEFAULT_REKEY_COOLDOWN_MS = 30 * 60 * 1000
 
 export interface BackendConfig {
+  /** First business date eligible for the single pool. Existing markets keep their original rule. */
+  singleMarketFrom?: string
   incenseWeightPolicy: IncenseWeightPolicy
   authorityMode: BackendAuthorityMode
   host: string
@@ -144,6 +146,8 @@ export function resolveBackendConfig(
       + 'Run with LIANGXIANG_AUTHORITY_MODE=DEV_STAGING_ONLY.',
     )
   }
+  const singleMarketFrom = readLiangxiangEnv(env, 'MARKET_SINGLE_FROM')?.trim()
+  if (singleMarketFrom && !isBusinessDate(singleMarketFrom)) throw new BackendConfigError('LIANGXIANG_MARKET_SINGLE_FROM requires a calendar date YYYY-MM-DD')
   const timezone = trimmed(readLiangxiangEnv(env, 'BUSINESS_TZ'), DEFAULT_BUSINESS_TIMEZONE)
   // Fail loudly at boot rather than at midnight.
   new Intl.DateTimeFormat('en-CA', { timeZone: timezone })
@@ -153,6 +157,7 @@ export function resolveBackendConfig(
     throw new BackendConfigError('LIANGXIANG_ALLOW_UNSIGNED=1 is permitted only on a loopback backend host')
   }
   return {
+    ...(singleMarketFrom ? {singleMarketFrom} : {}),
     incenseWeightPolicy: DEFAULT_INCENSE_WEIGHT_POLICY,
     // Narrowed by the membership check + the VERIFIED_PRODUCTION rejection above.
     authorityMode: requestedMode as BackendAuthorityMode,

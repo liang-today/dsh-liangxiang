@@ -74,8 +74,8 @@ export function marketTime(at: number, timezone: string): string {
 }
 
 /** Keep a transient point label inside the plot, including narrow touch screens. */
-export function marketTooltipPosition(point: { x: number; y: number; width: number; height: number }): { left: number; top: number; width: number } {
+export function marketTooltipPosition(point: { x: number; y: number; width: number; height: number }, measuredHeight = 80): { left: number; top: number; width: number } {
   const width = Math.min(216, Math.max(0, point.width - 16))
   return { width, left: Math.max(8, Math.min(point.width - width - 8, point.x + (point.x + width + 20 > point.width ? -width - 12 : 12))),
-    top: Math.max(8, Math.min(point.height - 88, point.y >= 92 ? point.y - 84 : point.y + 12)) }
+    top: Math.max(8, Math.min(point.height - measuredHeight - 8, point.y >= measuredHeight + 12 ? point.y - measuredHeight - 4 : point.y + 12)) }
 }
