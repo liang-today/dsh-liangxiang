@@ -2,7 +2,7 @@
 
 结论：**社区正式版已按 1.0.7 发布**；不得宣传为实名、一人一票、
 可信公投或服务器核验 Token。香港节点的数据与服务迁移已经完成，
-`hk-api.liang.today` 旁路与 `api.liang.today` 正式域名验收均已通过；这不改变
+候选节点旁路与 `api.liang.today` 正式域名验收均已通过；这不改变
 社区模式的信任边界。详见 [`142`](142-hk-migration-report.md)。
 
 ## 1.0.7 点更新
@@ -44,7 +44,7 @@
 | 构建配置迁移 | ✅ 迁移前后三个 bundle SHA-256 相同，无弃用警告 |
 | 密钥/命名空间扫描 | ✅ bundle 不含入梁券 secret 或共享准入凭据，仓库只使用 `liangxiang / 梁相` |
 | 香港节点旁路验收 | ✅ TLS、鉴权、快照、梁祠、数据库、端口与服务沙箱 |
-| MacBook / Mac mini 安装 | ⚠️ 1.0.0 发布后用无标签 `dsh-liangxiang` 验收日常 profile；不要把精确号或 `@beta` 写进安装命令 |
+| 两个独立 macOS 客户端安装 | ⚠️ 1.0.0 发布后用无标签 `dsh-liangxiang` 验收日常 profile；不要把精确号或 `@beta` 写进安装命令 |
 | `api.liang.today` 权威解析与 TLS | ✅ 权威及公共解析器收敛，正式 Let's Encrypt 证书生效 |
 | npm 公开包复核 | ✅ `latest=1.0.0` 且 `beta=1.0.0`；npm 页与 npmmirror 均已同步正式命令 |
 | 1.0.0 正式包 | ✅ `dsh-liangxiang-1.0.0.tgz` 7 个文件；SHA-256 `0438fb576301a9621871fc9c58ebd03e5a79659fab64cf8ffb96f176fc09f56c`；无个人路径、内网/旧服务器 IP、私钥、旧共享口令或密钥形文件 |
@@ -60,12 +60,12 @@
 
 1. 当前提交已推送；社区服务器 `VERSION` 与该提交一致。
 2. 旧 SQLite 票、身份与梁祠档案的数量和抽样内容在迁移前后一致。
-3. 本机 MacBook 与独立 Mac mini 均已安装新包；更新路径保留身份，全新安装按设计领取入梁券。
-4. 桌面 `liangxiang` 目录中的 tarball 已按内容、密钥和 SHA-256 审计通过
+3. 两个独立 macOS 客户端均已安装新包；更新路径保留身份，全新安装按设计领取入梁券。
+4. 候选 tarball 已按内容、密钥和 SHA-256 审计通过
    （`dsh-liangxiang-1.0.0.tgz` /
    SHA-256 `0438fb576301a9621871fc9c58ebd03e5a79659fab64cf8ffb96f176fc09f56c`）。
-   真实 MacBook / Mac mini profile 安装仍待运营者手工勾掉。
-5. 香港节点先经 `hk-api.liang.today` 旁路验收，再切 `api.liang.today`；
+   两台实机的独立 profile 安装仍待运营者手工勾掉。
+5. 香港节点先经旁路验收，再切 `api.liang.today`；
    原节点作为只读限时回滚点，不得与新节点同时接收写入。
 
 ## 接受的限制
