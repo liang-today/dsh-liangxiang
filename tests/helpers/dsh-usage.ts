@@ -36,9 +36,23 @@ interface DshFiber {
   await?(): Promise<unknown>
 }
 
-const sessionModule = await import(dshRequire.resolve('@deepseek-ai/dsh-session')) as {
-  Session: { create(id: string, seed?: readonly DshUsageEvent[]): NativeUsageSession },
+type CreateUsageSession = (id: string, seed?: readonly DshUsageEvent[]) => NativeUsageSession
+
+async function loadSessionFactory(): Promise<CreateUsageSession> {
+  const session = await import(dshRequire.resolve('@deepseek-ai/dsh-session'))
+  if (typeof session.Session?.create === 'function') return session.Session.create
+
+  // Since 0.2.3-alpha.4 the store constructs sessions over validated log data.
+  // Resolve both parts from the DSH under test and keep the seed a borrowed snapshot.
+  const { Session } = await import(dshRequire.resolve('@deepseek-ai/dsh-session-store'))
+  const { ArraySessionData } = await import(dshRequire.resolve('@deepseek-ai/dsh-session-data'))
+  return (id, seed) => {
+    const log = session.checkSessionLog(id, undefined, seed, undefined, 'snapshot')
+    return Session.fromData(new ArraySessionData(log), { mode: 'create' })
+  }
 }
+
+const createUsageSession = await loadSessionFactory()
 const meterModule = await import(dshRequire.resolve('@deepseek-ai/dsh-token-meter')) as {
   TokenMeter: new (ctx: unknown) => unknown,
 }
@@ -70,7 +84,7 @@ const usageUnit = await (async (): Promise<UsageUnit> => {
 })()
 
 export function nativeUsageSession(id = 'liangxiang-usage-test', seed?: readonly DshUsageEvent[]): NativeUsageSession {
-  return sessionModule.Session.create(id, seed)
+  return createUsageSession(id, seed)
 }
 
 /** Fold events exactly like the production DSH `tokenUsage` projection. */
